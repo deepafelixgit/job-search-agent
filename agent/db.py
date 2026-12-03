@@ -12,6 +12,8 @@ Tables:
               stop paging once they reach jobs already looked at
   reader_state - per company: full-sweep progress (where to resume), whether a sweep is due,
               and the dates of the last full sweep and the last complete read
+  missing_boards - companies whose job board answered "not found" (404): which board entry,
+              when it was first missing and last checked, so later runs don't keep asking
   pending_sheet_rows - spreadsheet rows waiting because Excel had the file open
 """
 from __future__ import annotations
@@ -52,6 +54,9 @@ CREATE TABLE IF NOT EXISTS run_failures (
 CREATE TABLE IF NOT EXISTS search_ids (
     uid TEXT PRIMARY KEY, first_seen TEXT
 );
+CREATE TABLE IF NOT EXISTS missing_boards (
+    company TEXT PRIMARY KEY, board TEXT, since TEXT, last_checked TEXT
+);
 CREATE TABLE IF NOT EXISTS reader_state (
     company TEXT PRIMARY KEY, sweep_due INTEGER, resume_query INTEGER, resume_page INTEGER,
     last_sweep TEXT, last_complete TEXT
@@ -62,7 +67,7 @@ CREATE TABLE IF NOT EXISTS reader_state (
 NEW_COLUMNS = [("postings", "posted", "TEXT"), ("pending_sheet_rows", "url", "TEXT"),
                ("postings", "source", "TEXT"),
                ("pending_sheet_rows", "score", "INTEGER"), ("pending_sheet_rows", "days", "INTEGER"),
-               ("run_failures", "kind", "TEXT")]   # kind: "failed" (nothing read) or "partial"       # source: "manual" = added with "Score a posting"
+               ("run_failures", "kind", "TEXT")]   # kind: "failed" (nothing read), "partial" or "not_found"       # source: "manual" = added with "Score a posting"
 
 
 @contextmanager
@@ -183,6 +188,25 @@ def save_reader_state(company: str, state: dict) -> None:
         c.execute("INSERT OR REPLACE INTO reader_state VALUES (?,?,?,?,?,?)",
                   (company, int(bool(state.get("sweep_due"))), state.get("resume_query"),
                    state.get("resume_page"), state.get("last_sweep"), state.get("last_complete")))
+
+
+def missing_board(company: str) -> Optional[sqlite3.Row]:
+    """The company's "board not found" record (board, since, last_checked), or None."""
+    with connect() as c:
+        return c.execute("SELECT * FROM missing_boards WHERE company=?", (company,)).fetchone()
+
+
+def set_missing_board(company: str, board: str, today: str) -> None:
+    """Record (or re-confirm) that this board entry answered 404; keeps the first date it went missing."""
+    old = missing_board(company)
+    since = old["since"] if old and old["board"] == board else today
+    with connect() as c:
+        c.execute("INSERT OR REPLACE INTO missing_boards VALUES (?,?,?,?)", (company, board, since, today))
+
+
+def clear_missing_board(company: str) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM missing_boards WHERE company=?", (company,))
 
 
 def failures_for(run_ids: List[int]) -> dict:

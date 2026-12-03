@@ -129,8 +129,13 @@ personal:
 #    oracle       -> host, site (Oracle Cloud careers)
 #    workable / rippling -> board_id
 #    apple, google, atlassian -> their own career sites (google: list of locations to search)
+#    careers_page -> url of a careers page with no public feed that carries its job list in the
+#                    page data ("jobs":[...]), e.g. https://cursor.com/careers
 #    Optional on any company:  pause: 1.5   (seconds between requests, for strict sites)
 #  Every request respects the site's robots.txt (its rules for automated readers).
+#  A board that answers "not found" (404) twice is reported as "Board not found" (the company may
+#  have moved its job board), isn't retried, and is checked again once a week or as soon as its
+#  entry here changes.
 #  Note: companies in personal.blocked (above) are always skipped, even if listed here.
 # ---------------------------------------------------------------------
 companies:

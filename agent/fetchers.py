@@ -11,6 +11,7 @@ import datetime as dt
 import html
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -108,10 +109,26 @@ def iso_date(value) -> Optional[str]:
         return None
 
 
+BOARD_NOT_FOUND = "Board not found \u2014 the company may have moved its job board"
+WAIT_404 = 5          # seconds before the one retry of a "not found" (404) answer
+
+
+class BoardNotFound(Exception):
+    """The job board's feed answered 404 twice: the board was renamed, moved or closed.
+    Retrying won't help; the company's entry in settings.yaml needs updating."""
+
+
 def _get(url: str, **params) -> dict:
     req = requests.Request("GET", url, params=params or None).prepare()
     robots_check(req.url)                     # respect the site's robots.txt
-    r = http.fetch("GET", url, params=params or None, headers=HEADERS)   # paced, retried
+    for attempt in (1, 2):
+        r = http.fetch("GET", url, params=params or None, headers=HEADERS)   # paced, retried
+        if r.status_code != 404:
+            break
+        if attempt == 1:
+            time.sleep(WAIT_404)              # a 404 means the board moved: retry once only
+    else:
+        raise BoardNotFound(f"{BOARD_NOT_FOUND} ({req.url})")
     r.raise_for_status()
     return r.json()
 

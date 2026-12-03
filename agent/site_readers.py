@@ -576,7 +576,77 @@ def google_posting(name: str, j: list) -> Posting:
                    posted_reliable=False)   # Google doesn't label or show this date
 
 
+# ------------------------------------------------------------------ careers page (Next.js)
+# settings: board: careers_page, url: https://cursor.com/careers
+# For a company with no public job feed whose careers page carries its job list in the page data
+# ("jobs":[...]), as cursor.com/careers does. The list's format isn't documented, so if a job has
+# no readable title the reader stops with a clear message instead of guessing.
+
+def _embedded_jobs(page: str) -> Optional[list]:
+    """The "jobs":[...] list in a Next.js page's data, or None if the page has none."""
+    text = page.replace('\\"', '"')                    # the page data is an escaped JSON string
+    start = text.find('"jobs":[')
+    if start < 0:
+        return None
+    i = start + len('"jobs":')
+    depth, in_str, esc = 0, False, False
+    for j in range(i, len(text)):
+        ch = text[j]
+        if in_str:
+            esc = (ch == "\\") and not esc
+            if ch == '"' and not esc:
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth -= 1
+            if depth == 0:
+                return json.loads(text[i:j + 1])
+    return None
+
+
+def _first(d: dict, *keys) -> str:
+    for k in keys:
+        v = d.get(k)
+        if isinstance(v, dict):
+            v = v.get("name") or v.get("title")
+        if isinstance(v, list):
+            v = ", ".join(str(x.get("name") if isinstance(x, dict) else x) for x in v)
+        if v:
+            return str(v).strip()
+    return ""
+
+
+def fetch_careers_page(company: dict, known=frozenset(), older_than=None) -> List[Posting]:
+    base = company["url"].rstrip("/")
+    jobs = _embedded_jobs(_request("GET", base, html=True))
+    if jobs is None:
+        raise ValueError(f"{company['name']}'s careers page changed: no job list found at {base}")
+    out = []
+    for j in jobs:
+        title = _first(j, "title", "name", "jobTitle") if isinstance(j, dict) else ""
+        if not title:
+            raise ValueError(f"{company['name']}'s careers page lists {len(jobs)} jobs in a format this "
+                             f"reader doesn't know yet ({base}); the reader needs updating")
+        link = _first(j, "url", "jobUrl", "applyUrl", "href", "absolute_url") or _first(j, "slug", "id")
+        if link and not link.startswith("http"):
+            link = f"{base}/{link.lstrip('/')}"
+        uid = _first(j, "id", "slug") or link or title
+        desc = _first(j, "description", "descriptionPlain", "content")
+        if not desc and link.startswith("http") and _want_details(title, f"{company['name']}|{uid}", None, known, older_than):
+            desc = html_to_text(_request("GET", link, html=True))
+        out.append(Posting(company=company["name"], source_id=uid, title=title,
+                           locations=[l for l in [_first(j, "location", "locations", "locationName", "office")] if l],
+                           url=link or base, description=html_to_text(desc) if "<" in desc else desc,
+                           pay_top=top_of_pay_range(desc), posted=iso_date(_first(j, "publishedAt", "postedAt", "createdAt") or None)))
+    return out
+
+
 SITE_READERS: Dict[str, Callable] = {
+    "careers_page": fetch_careers_page,
     "workday": fetch_workday,
     "eightfold": fetch_eightfold,
     "oracle": fetch_oracle,

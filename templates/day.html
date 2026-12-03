@@ -101,7 +101,20 @@
       Run {{ loop.index }} ({{ r.trigger }}, {{ (r.started_at or '')[11:16] }}): {{ r.status }}{% if r.message %} - {{ r.message }}{% endif %}<br>
       {% set all_fails = failures.get(r.id, []) %}
       {% set partials = all_fails | selectattr('kind', 'equalto', 'partial') | list %}
-      {% set fails = all_fails | rejectattr('kind', 'equalto', 'partial') | list %}
+      {% set missing = all_fails | selectattr('kind', 'equalto', 'not_found') | list %}
+      {% set fails = all_fails | rejectattr('kind', 'in', ['partial', 'not_found']) | list %}
+      {% if missing %}
+        <div class="notice err" style="margin:6px 0 10px">
+          <b>Board not found: {{ missing|length }} compan{{ 'y' if missing|length == 1 else 'ies' }}</b>
+          (the job board answered "not found" twice, so the company may have moved its job board; it isn't
+          retried, and is checked again once a week. Find its new board and update its entry in settings.yaml):
+          <ul style="margin:6px 0 6px 18px">
+          {% for f in missing %}
+            <li>{{ f.company }} <span class="sub">- {{ f.error[:200] }}</span></li>
+          {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
       {% if partials %}
         <div class="notice" style="margin:6px 0 10px">
           <b>Read partly: {{ partials|length }} compan{{ 'y' if partials|length == 1 else 'ies' }}</b>

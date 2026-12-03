@@ -2,7 +2,7 @@
 
 Run it yourself with:   .venv/bin/python run_daily.py
 Show the resume text:   .venv/bin/python run_daily.py --show-resume
-Test feeds, no Claude:  .venv/bin/python run_daily.py --dry-run
+Test feeds, no Claude:  .venv/bin/python run_daily.py --dry-run [--only Cursor SpaceX]
 After loosening a rule: .venv/bin/python run_daily.py --recheck
    (postings that failed the rules before get checked again on the next run)
 
@@ -28,10 +28,18 @@ from concurrent.futures import ThreadPoolExecutor, as_completed  # noqa: E402
 
 from agent import db, http  # noqa: E402
 from agent.config import DATA_DIR, LOG_DIR, load_settings, resume_path  # noqa: E402
-from agent.fetchers import fetch_company  # noqa: E402
+from agent.fetchers import BOARD_NOT_FOUND, BoardNotFound, fetch_company  # noqa: E402
 from agent.filters import apply_filters  # noqa: E402
 from agent.resume import resume_text  # noqa: E402
 from agent.scorer import score_posting  # noqa: E402
+
+
+RECHECK_MISSING_DAYS = 7      # a board that answered "not found" is asked again once a week
+
+
+def board_key(company: dict) -> str:
+    """Which board entry a company reads; a changed entry in settings.yaml is read again at once."""
+    return f"{company.get('board', '')}:{company.get('board_id') or company.get('url') or ''}"
 
 
 def log(msg: str) -> None:
@@ -67,12 +75,25 @@ def run(trigger: str = "manual", dry_run: bool = False, only: list = None, retry
         if only:
             wanted = {n.strip().lower() for n in only}
             companies = [c for c in companies if c.get("name", "").strip().lower() in wanted]
-            log(f"Retrying {len(companies)} companies: " + ", ".join(c["name"] for c in companies))
+            log(f"Reading only {len(companies)} companies: " + ", ".join(c["name"] for c in companies))
         seen = frozenset(db.seen_uids())
         paused = [c for c in companies if str(c.get("paused_until") or "") > today]
         for c in paused:       # e.g. a site that refused too many requests: give its limit time to reset
             log(f"{c['name']}: paused until {c['paused_until']} (paused_until in settings.yaml) - not read")
         companies = [c for c in companies if c not in paused]
+
+        not_found = []                                      # (company, note): boards that answered 404
+        recheck_before = (dt.date.today() - dt.timedelta(days=RECHECK_MISSING_DAYS)).isoformat()
+        for c in list(companies):
+            gone = db.missing_board(c["name"])
+            if gone and gone["board"] == board_key(c) and (gone["last_checked"] or "") > recheck_before:
+                next_check = dt.date.fromisoformat(gone["last_checked"]) + dt.timedelta(days=RECHECK_MISSING_DAYS)
+                note = (f"{BOARD_NOT_FOUND} (not found since {gone['since']}; not asked again until {next_check}, "
+                        "or sooner if its entry in settings.yaml changes)")
+                not_found.append((c["name"], note))
+                problems.append(f"{c['name']}: {note}")
+                log(f"{c['name']}: {note}")
+                companies.remove(c)
 
         def _fetch(company):
             first = company.get("name", "").strip().lower() not in already_checked
@@ -111,6 +132,12 @@ def run(trigger: str = "manual", dry_run: bool = False, only: list = None, retry
                 log(f"{name}: {len(found)} postings fetched"
                     + (f" ({found.mode})" if getattr(found, "mode", "") else "")
                     + (f" (first check: only the last {window_days} days count)" if name in first_time else ""))
+            except BoardNotFound as e:                      # retried once already; retrying more won't help
+                problems.append(f"{name}: {e}")
+                not_found.append((name, str(e)))
+                log(f"{name}: {e}. Check its careers page and update its entry in settings.yaml.")
+                if not dry_run:
+                    db.set_missing_board(name, board_key(company), today)
             except Exception as e:
                 problems.append(f"{name}: {e}")
                 failed.append((name, str(e)))
@@ -139,6 +166,10 @@ def run(trigger: str = "manual", dry_run: bool = False, only: list = None, retry
         # keeps its first-check window (first_check_days) for the next complete read.
         db.add_run_failures(run_id, failed)
         db.add_run_failures(run_id, partial, kind="partial")
+        db.add_run_failures(run_id, not_found, kind="not_found")
+        for name in fetched_ok + [n for n, _ in partial]:
+            if db.missing_board(name):
+                db.clear_missing_board(name)                # its board answered again
         for name, state, ids in reader_saves:
             if state is not None:
                 db.save_reader_state(name, state)
@@ -193,6 +224,7 @@ if __name__ == "__main__":
     ap.add_argument("--recheck", action="store_true",
                     help="forget postings that failed the rules, so the next run checks them again")
     ap.add_argument("--trigger", default="manual")
+    ap.add_argument("--only", nargs="+", metavar="COMPANY", help="read only these companies (e.g. to test a board)")
     args = ap.parse_args()
     if args.recheck:
         n = db.forget_filtered_ids()
@@ -201,5 +233,5 @@ if __name__ == "__main__":
     if args.show_resume:
         print(resume_text(resume_path(load_settings())))
         sys.exit(0)
-    result = run(trigger=args.trigger, dry_run=args.dry_run)
+    result = run(trigger=args.trigger, dry_run=args.dry_run, only=args.only)
     sys.exit(1 if result.get("status") == "failed" else 0)
