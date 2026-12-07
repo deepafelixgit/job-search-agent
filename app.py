@@ -298,7 +298,9 @@ def careers_search_result(sid):
     state = careers_search.load(sid)
     if not state:
         return redirect(url_for("careers_search_page"))
-    dated, undated = careers_search.shown_items(state) if state["status"] == "done" else ([], [])
+    state.setdefault("min_score", int(load_settings().get("careers_search_min_score", 6) or 6))
+    # results scored 6+: after scoring, and while waiting for "Score checked" (the ones scored earlier)
+    dated, undated = careers_search.shown_items(state) if state["status"] in ("done", "needs_confirm") else ([], [])
     entry, why_not = careers_search.daily_entry(state) if state["status"] == "done" else (None, "")
     waiting = careers_search.waiting_items(state) if state["status"] == "needs_confirm" else []
     return render_template("careers_search_result.html", dates=db.run_dates(), s=state, dated=dated,

@@ -315,6 +315,17 @@ class Search(unittest.TestCase):
         dated, undated = cs.shown_items(s)
         self.assertEqual(([i["title"] for i in dated], [i["title"] for i in undated]), (["Staff TPM"], ["Staff EPM"]))
 
+    def test_while_picking_the_ones_scored_earlier_are_shown_best_first(self):
+        old = [posting("Staff TPM A", days_ago(3)), posting("Staff TPM B", days_ago(2)), posting("Staff TPM C", days_ago(1))]
+        for p, score in zip(old, (7, 9, 5)):
+            db.save_posting(p, "senior-level title", score, "Scored earlier.", days_ago(1), "now")
+        s = self.search(old + [posting("Senior TPM new", days_ago(1))], pick=True)
+        self.assertEqual(s["status"], "needs_confirm")
+        dated, _ = cs.shown_items(s)
+        self.assertEqual([(i["title"], i["score"]) for i in dated], [("Staff TPM B", 9), ("Staff TPM A", 7)])
+        self.assertEqual([i["title"] for i in cs.waiting_items(s)], ["Senior TPM new"])
+        self.assertEqual(self.scored, [])
+
     def test_without_pick_up_to_20_are_scored_right_away(self):
         s = self.search([posting("Staff TPM", days_ago(1))])
         self.assertEqual((s["status"], self.scored), ("done", ["Staff TPM"]))

@@ -1,5 +1,39 @@
 {% extends "base.html" %}
 {% block main %}
+{% macro results(dated, undated, groups=("Posted in the period", "No posting date shown")) %}
+    <form method="post" action="/create">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="run_date" value="{{ today }}">
+      {% for group, rows in [(groups[0], dated), (groups[1], undated)] if rows %}
+        <h3 style="margin:18px 0 8px">{{ group }}</h3>
+        <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Fit</th><th>Company</th><th>Role</th><th>Location</th><th>Days since posted</th><th>Why</th></tr></thead>
+          <tbody>
+          {% for p in rows %}
+            <tr>
+              <td class="check"><input type="checkbox" name="uid" value="{{ p.uid }}" aria-label="Select {{ p.title }}"></td>
+              <td><span class="score {% if p.score >= 8 %}s-high{% elif p.score >= 6 %}s-mid{% else %}s-low{% endif %}">{{ p.score }}</span></td>
+              <td>{{ p.company }}
+                {% if p.existing_on %}<div><span class="tag" style="background:#eee;color:#555">already scored on {{ p.existing_on }}</span></div>{% endif %}
+                {% if p.level_not_in_title %}<div><span class="tag" style="background:var(--warn-bg);color:var(--warn-ink)">Level not in title</span></div>{% endif %}</td>
+              <td class="role"><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.title }}</a>
+                {% if p.pay_top %}<div class="loc">Top of pay range: ${{ "{:,.0f}".format(p.pay_top) }}</div>{% endif %}</td>
+              <td class="loc">{{ p.location }}</td>
+              <td class="loc" style="white-space:nowrap" title="{{ p.date_kind }}">{% if p.days is none %}Unknown{% else %}{{ p.days }}<div class="sub">{{ p.date_kind }}</div>{% endif %}</td>
+              <td class="reason">{{ p.reason }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+      {% endfor %}
+      <div class="actions">
+        <button type="submit">Create custom resume, cover letter and recruiter message</button>
+        <span class="meta" style="margin:0">Written by Claude Code on your Claude plan, one at a time (no API cost).</span>
+      </div>
+    </form>
+{% endmacro %}
 {% set c = s.counts or {} %}
 <div class="topbar"><h2>Search: {{ s.company or s.params.url }}</h2>
   <a href="/careers-search" class="sub">New search</a></div>
@@ -103,6 +137,11 @@
         sync();
       })();
     </script>
+    {% if dated or undated %}
+      <h3 style="margin:26px 0 0">Already scored: {{ s.min_score }} and above</h3>
+      <div class="meta" style="margin:4px 0 0">Scored earlier (by the daily run or an earlier search), so they aren't scored again.</div>
+      {{ results(dated, undated, ("Posted in the period", "No posting date shown")) }}
+    {% endif %}
   {% else %}
     <div class="scorebox">
       {% if entry and preview %}
@@ -121,38 +160,7 @@
     </div>
 
     {% if dated or undated %}
-    <form method="post" action="/create">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="run_date" value="{{ today }}">
-      {% for group, rows in [('Posted in the period', dated), ('No posting date shown', undated)] if rows %}
-        <h3 style="margin:18px 0 8px">{{ group }}</h3>
-        <div class="table-wrap">
-        <table>
-          <thead><tr><th></th><th>Fit</th><th>Company</th><th>Role</th><th>Location</th><th>Days since posted</th><th>Why</th></tr></thead>
-          <tbody>
-          {% for p in rows %}
-            <tr>
-              <td class="check"><input type="checkbox" name="uid" value="{{ p.uid }}" aria-label="Select {{ p.title }}"></td>
-              <td><span class="score {% if p.score >= 8 %}s-high{% elif p.score >= 6 %}s-mid{% else %}s-low{% endif %}">{{ p.score }}</span></td>
-              <td>{{ p.company }}
-                {% if p.existing_on %}<div><span class="tag" style="background:#eee;color:#555">already scored on {{ p.existing_on }}</span></div>{% endif %}
-                {% if p.level_not_in_title %}<div><span class="tag" style="background:var(--warn-bg);color:var(--warn-ink)">Level not in title</span></div>{% endif %}</td>
-              <td class="role"><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.title }}</a>
-                {% if p.pay_top %}<div class="loc">Top of pay range: ${{ "{:,.0f}".format(p.pay_top) }}</div>{% endif %}</td>
-              <td class="loc">{{ p.location }}</td>
-              <td class="loc" style="white-space:nowrap" title="{{ p.date_kind }}">{% if p.days is none %}Unknown{% else %}{{ p.days }}<div class="sub">{{ p.date_kind }}</div>{% endif %}</td>
-              <td class="reason">{{ p.reason }}</td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-        </div>
-      {% endfor %}
-      <div class="actions">
-        <button type="submit">Create custom resume, cover letter and recruiter message</button>
-        <span class="meta" style="margin:0">Written by Claude Code on your Claude plan, one at a time (no API cost).</span>
-      </div>
-    </form>
+    {{ results(dated, undated) }}
     {% else %}
       <div class="empty">No postings scored {{ s.min_score }} or higher in this period.</div>
     {% endif %}

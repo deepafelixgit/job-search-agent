@@ -574,6 +574,7 @@ def run(state: dict, settings: Optional[dict] = None, confirmed_blocked: bool = 
                            "to_score": len(pending)}
         state["unit_cost"] = cost_per_posting()
         state["estimate"] = round(len(pending) * state["unit_cost"], 2)
+        state["min_score"] = int(settings.get("careers_search_min_score", 6) or 6)
         if pending and (prm.get("pick") or len(pending) > AUTO_SCORE_MAX):
             state["status"] = "needs_confirm"
             state["progress"] = ""
@@ -670,6 +671,8 @@ def shown_items(state: dict) -> Tuple[List[dict], List[dict]]:
     """(dated postings in the period, postings with no date), both at or above the cutoff."""
     cutoff = state.get("min_score", 6)
     ok = [i for i in state.get("items", []) if i["score"] is not None and i["score"] >= cutoff]
+    ok.sort(key=lambda i: i["posted"] or "", reverse=True)          # best score first, then newest
+    ok.sort(key=lambda i: -i["score"])
     return [i for i in ok if i["in_period"]], [i for i in ok if i["in_period"] is None]
 
 
