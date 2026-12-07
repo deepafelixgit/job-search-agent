@@ -34,6 +34,11 @@ display:
 # are remembered as seen and never shown. After that, every new posting counts.
 first_check_days: 14
 
+# "Search a careers page" (web app): postings scored at least this are shown (the daily list
+# uses display.min_score_to_show), and the time period it starts with (3, 7, 10, 14 or 30 days).
+careers_search_min_score: 6
+careers_search_max_age_days: 10
+
 # Which Claude models to use (you normally don't need to change these).
 models:
   scoring: claude-sonnet-5-5   # scores postings; also news searches and claim pre-checks

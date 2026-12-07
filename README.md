@@ -184,7 +184,8 @@ subscription plan, so they cost nothing in API charges. This is `generation_mode
   that name the company. `python -m agent.app_queue list` shows the queue.
 - **No API writing by mistake:** in `claude_code` mode, the API writing steps (evidence search, resume
   tailoring, cover letter, recruiter message, claim check, coverage report) refuse to run. Every Create
-  button (the daily list and the "Score a posting" result) goes to the queue. Scoring stays on the API.
+  button (the daily list, the "Score a posting" result and "Search a careers page") goes to the queue.
+  Scoring stays on the API.
 - **Always the latest code:** a running app keeps the code it started with. The app notices when its code
   has changed, shows a banner and switches off Create, Run now and Score until it's restarted; "Start Job
   Agent" stops an already-running copy before starting.
@@ -193,6 +194,29 @@ subscription plan, so they cost nothing in API charges. This is `generation_mode
 
 Each application folder also holds `content.json`, `notes.txt` (NEEDS YOUR REVIEW first, then the asks
 map, company facts, resume changes, rubric results and every claim's source), `sources.txt` and `drafts/`.
+
+## Search a careers page
+
+The web app's "Search a careers page" section takes a company's careers page or job board link and finds its
+Technical Program Manager and Engineering Program Manager postings (the two count equally) at the levels
+checked: "Staff and above" and "Senior", both checked by default. Titles with no level word are kept and
+marked "Level not in title"; manager and director titles aren't part of it. The daily run's location,
+excluded-word, pay and blocked-company rules apply.
+
+- **Finding the postings:** the job system is recognized from the link or from the company's careers page
+  (embedded boards, Apply links), and the daily run's reader for it is used, with the same pacing. A page
+  with no job system behind it is read directly: its links to postings, one at a time, at most 60. A
+  refusal (403, 429) or robots.txt stops the search; it is never worked around.
+- **The period:** last 3, 7, 10 (default, `careers_search_max_age_days`), 14 or 30 days, or custom dates,
+  using the best date the job system gives. Postings with no date are listed separately, never as recent.
+- **Scoring:** the daily run's scorer, so scores are comparable. Postings already in `data/jobs.db` aren't
+  scored again. More than 20 to score waits for "Score them", with the estimated cost. Results scoring
+  `careers_search_min_score` (6) or higher are shown, saved with source "careers page search".
+- **Add this company to my daily search** shows the settings.yaml line, then adds it (a backup of
+  settings.yaml goes to `data/backups/` first).
+
+The daily run uses the same title rules: a TPM or EPM title with no level word and no posted pay (Apple's
+"Engineering Program Manager - Camera", for example) is kept and scored as "Level not in title".
 
 ## What each output folder holds
 
@@ -213,7 +237,8 @@ If the recruiter message fails, the resume and cover letter are still kept and `
 | Path | Purpose |
 |---|---|
 | `run_daily.py` | The daily fetch, filter and score run |
-| `app.py`, `templates/` | The local web app, including "Score a posting" |
+| `app.py`, `templates/` | The local web app, including "Score a posting" and "Search a careers page" |
+| `agent/careers_search.py` | Search a careers page: recognizing the job system, reading, level and period filters, scoring, adding to the daily search |
 | `agent/fetchers.py`, `agent/site_readers.py` | Readers for each kind of job system |
 | `agent/http.py`, `agent/robots.py` | Request pacing and retries; robots.txt checks |
 | `agent/filters.py` | Title, level, pay and location rules |

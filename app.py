@@ -19,7 +19,7 @@ from pathlib import Path  # noqa: E402
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, url_for  # noqa: E402
 
-from agent import app_queue, claude_runner, db, manual  # noqa: E402
+from agent import app_queue, careers_search, claude_runner, db, manual  # noqa: E402
 from agent.config import OUTPUT_DIR, load_settings  # noqa: E402
 from agent.generate import generate, record_in_spreadsheet  # noqa: E402
 from agent.sheet import is_open_in_excel  # noqa: E402
@@ -35,7 +35,8 @@ RUN_STATE = {"running": False, "last": None}
 # at startup, shows a banner when the code has changed, and refuses to create or run anything until it's
 # restarted.
 APP_DIR = Path(__file__).resolve().parent
-BLOCKED_WHEN_STALE = {"create", "run_now", "retry_failed", "queue_resume", "score_posting", "rescore"}
+BLOCKED_WHEN_STALE = {"create", "run_now", "retry_failed", "queue_resume", "score_posting", "rescore",
+                      "careers_search_start", "careers_search_score", "careers_search_add"}
 
 
 def code_fingerprint() -> str:
@@ -250,6 +251,102 @@ def create():
 
     threading.Thread(target=work, daemon=True).start()
     return redirect(url_for("job", job_id=job_id))
+
+
+# ------------------------------------------------------------------ search a careers page
+
+def _search_form(**extra):
+    settings = load_settings()
+    h = careers_search.history()
+    last = dict({"period": str(settings.get("careers_search_max_age_days", 10)), "staff": True, "senior": True},
+                **{k: v for k, v in (h.get("last") or {}).items() if v is not None})
+    return render_template("careers_search.html", dates=db.run_dates(), last=last, urls=h.get("urls", []),
+                           periods=careers_search.PERIODS, today=dt.date.today().isoformat(),
+                           min_score=int(settings.get("careers_search_min_score", 6) or 6), **extra)
+
+
+@app.route("/careers-search")
+def careers_search_page():
+    return _search_form(error=request.args.get("error"))
+
+
+@app.route("/careers-search", methods=["POST"])
+def careers_search_start():
+    f = request.form
+    params = {"url": f.get("url", "").strip(), "company": f.get("company", "").strip(),
+              "staff": f.get("staff") == "1", "senior": f.get("senior") == "1", "pick": f.get("pick") == "1",
+              "period": f.get("period", "10"), "date_from": f.get("date_from", ""), "date_to": f.get("date_to", "")}
+    if not params["url"]:
+        return _search_form(error="Please paste a careers page or job board link.", form=params)
+    if not (params["staff"] or params["senior"]):
+        return _search_form(error="Please check at least one level.", form=params)
+    try:
+        careers_search.period_dates(params["period"], params["date_from"], params["date_to"])
+    except careers_search.SearchError as e:
+        return _search_form(error=str(e), form=params)
+    careers_search.remember(params)
+    state = careers_search.new_state(params)
+    careers_search.save(state)
+    confirmed = f.get("confirm_blocked") == "1"
+    threading.Thread(target=careers_search.run, args=(state,), kwargs={"confirmed_blocked": confirmed},
+                     daemon=True).start()
+    return redirect(url_for("careers_search_result", sid=state["id"]))
+
+
+@app.route("/careers-search/<sid>")
+def careers_search_result(sid):
+    state = careers_search.load(sid)
+    if not state:
+        return redirect(url_for("careers_search_page"))
+    dated, undated = careers_search.shown_items(state) if state["status"] == "done" else ([], [])
+    entry, why_not = careers_search.daily_entry(state) if state["status"] == "done" else (None, "")
+    waiting = careers_search.waiting_items(state) if state["status"] == "needs_confirm" else []
+    return render_template("careers_search_result.html", dates=db.run_dates(), s=state, dated=dated,
+                           undated=undated, entry=entry, why_not=why_not, today=dt.date.today().isoformat(),
+                           waiting=waiting,
+                           info=request.args.get("info"), error=request.args.get("error"),
+                           preview=request.args.get("preview") == "1")
+
+
+@app.route("/api/careers-search/<sid>")
+def careers_search_status(sid):
+    state = careers_search.load(sid)
+    if not state:
+        abort(404)
+    return jsonify({"status": state["status"], "progress": state.get("progress", "")})
+
+
+@app.route("/careers-search/<sid>/score", methods=["POST"])
+def careers_search_score(sid):
+    state = careers_search.load(sid)
+    if not state or state["status"] != "needs_confirm":
+        return redirect(url_for("careers_search_result", sid=sid))
+    chosen = request.form.getlist("pick_uid")
+    if not chosen:
+        return redirect(url_for("careers_search_result", sid=sid, error="Please check at least one posting to score."))
+    state["status"] = "scoring"
+    careers_search.save(state)
+    threading.Thread(target=careers_search.score, args=(state,), kwargs={"chosen": chosen}, daemon=True).start()
+    return redirect(url_for("careers_search_result", sid=sid))
+
+
+@app.route("/careers-search/<sid>/add-company", methods=["POST"])
+def careers_search_add(sid):
+    state = careers_search.load(sid)
+    if not state:
+        return redirect(url_for("careers_search_page"))
+    entry, why_not = careers_search.daily_entry(state)
+    if not entry:
+        return redirect(url_for("careers_search_result", sid=sid, error=why_not))
+    try:
+        careers_search.add_to_settings(entry, state["company"])
+    except careers_search.SearchError as e:
+        return redirect(url_for("careers_search_result", sid=sid, error=str(e)))
+    state["source"]["in_settings"] = True
+    careers_search.save(state)
+    return redirect(url_for("careers_search_result", sid=sid,
+                            info=f"{state['company']} was added to your daily search (settings.yaml). "
+                                 "The next daily run includes it."))
 
 
 @app.route("/queue")

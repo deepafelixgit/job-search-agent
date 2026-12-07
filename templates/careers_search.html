@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block main %}
+{% set f = form or {} %}
+<div class="topbar"><h2>Search a careers page</h2></div>
+<div class="meta">Paste a company's careers page or job board link. The agent finds its Technical Program Manager and
+  Engineering Program Manager postings at the levels you check, scores the ones posted in the period you choose
+  (about a cent each, the same scoring as the daily run), and shows those scoring
+  {{ min_score if min_score is defined else 6 }} or higher.</div>
+
+{% if error %}<div class="notice warn">{{ error }}</div>{% endif %}
+
+<div class="scorebox">
+  <form method="post" action="/careers-search" id="searchform">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Careers page or job board link
+      <input type="url" name="url" required value="{{ f.url or '' }}"
+             placeholder="https://job-boards.greenhouse.io/company  or  https://company.com/careers">
+    </label>
+    <label>Company name <span class="sub">(optional: only if the agent can't tell)</span>
+      <input name="company" value="{{ f.company or '' }}">
+    </label>
+    <div class="row4">
+      <label>Levels <span class="sub">(TPM and EPM titles count equally)</span>
+        <span style="display:block;font-weight:400;margin-top:6px">
+          <input type="checkbox" name="staff" value="1" style="display:inline;width:auto" {% if (f.staff if f else last.staff) %}checked{% endif %}>
+          Staff and above <span class="sub">(Staff, Senior Staff, Principal, Lead)</span></span>
+        <span style="display:block;font-weight:400;margin-top:4px">
+          <input type="checkbox" name="senior" value="1" style="display:inline;width:auto" {% if (f.senior if f else last.senior) %}checked{% endif %}>
+          Senior <span class="sub">(Senior, Sr.)</span></span>
+        <span class="sub" style="display:block;margin-top:4px">Titles with no level word are always kept and marked "Level not in title".</span>
+      </label>
+      <label>Scoring
+        <span style="display:block;font-weight:400;margin-top:6px">
+          <input type="checkbox" name="pick" value="1" style="display:inline;width:auto" {% if (f.pick if f else last.pick) %}checked{% endif %}>
+          Let me pick which postings to score</span>
+        <span class="sub" style="display:block;margin-top:4px">Otherwise up to 20 are scored right away; more than 20 always wait for you to pick.</span>
+      </label>
+      <label>Time period
+        {% set chosen = (f.period if f else last.period)|string %}
+        <select name="period" id="period" style="display:block;width:100%;margin-top:4px;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg)">
+          {% for k, v in periods.items() %}<option value="{{ k }}" {% if k == chosen %}selected{% endif %}>{{ v }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="custom">From <input type="date" name="date_from" max="{{ today }}" value="{{ (f.date_from if f else last.date_from) or '' }}"></label>
+      <label class="custom">To <input type="date" name="date_to" max="{{ today }}" value="{{ (f.date_to if f else last.date_to) or today }}"></label>
+    </div>
+    <button type="submit" id="searchbtn">Find and score</button>
+  </form>
+</div>
+
+{% if urls %}
+<div class="scorebox">
+  <b>Recent searches</b> <span class="sub">(click to search again with the choices above)</span>
+  <ul style="margin:8px 0 0 18px;padding:0">
+    {% for u in urls %}<li><a href="#" class="rerun" data-url="{{ u }}">{{ u }}</a></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+<script>
+  (function () {
+    const sel = document.getElementById('period'), form = document.getElementById('searchform');
+    function sync() { document.querySelectorAll('.custom').forEach(e => e.style.display = sel.value === 'custom' ? '' : 'none'); }
+    sel.addEventListener('change', sync); sync();
+    document.querySelectorAll('.rerun').forEach(a => a.addEventListener('click', function (ev) {
+      ev.preventDefault(); form.url.value = a.dataset.url; form.requestSubmit();
+    }));
+    form.addEventListener('submit', function () {
+      const b = document.getElementById('searchbtn'); b.textContent = 'Starting…';
+      setTimeout(() => { b.disabled = true; }, 0);
+    });
+  })();
+</script>
+{% endblock %}

@@ -162,7 +162,8 @@
         <tr>
           <td class="check"><input type="checkbox" name="uid" value="{{ p.uid }}" aria-label="Select {{ p.title }}"></td>
           <td><span class="score {% if p.score >= 8 %}s-high{% elif p.score >= 6 %}s-mid{% else %}s-low{% endif %}">{{ p.score }}</span></td>
-          <td>{{ p.company }}{% if p.source == 'manual' %}<div><span class="tag">Added manually</span></div>{% endif %}</td>
+          <td>{{ p.company }}{% if p.source == 'manual' %}<div><span class="tag">Added manually</span></div>{% elif p.source == 'careers page search' %}<div><span class="tag">Careers page search</span></div>{% endif %}
+            {% if p.why_kept == 'Level not in title' %}<div><span class="tag" style="background:var(--warn-bg);color:var(--warn-ink)">Level not in title</span></div>{% endif %}</td>
           <td class="role"><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.title }}</a>
             {% if p.pay_top %}<div class="loc">Top of pay range: ${{ "{:,.0f}".format(p.pay_top) }}</div>{% endif %}</td>
           <td class="loc">{{ p.location }}</td>
@@ -175,7 +176,7 @@
     </table>
     </div>
     <div class="actions">
-      <button type="submit">Create custom resume &amp; cover letter</button>
+      <button type="submit">Create custom resume, cover letter and recruiter message</button>
       <span class="meta" style="margin:0">Takes about 2-4 minutes per checked posting.</span>
     </div>
   </form>

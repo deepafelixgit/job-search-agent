@@ -67,7 +67,11 @@ CREATE TABLE IF NOT EXISTS reader_state (
 NEW_COLUMNS = [("postings", "posted", "TEXT"), ("pending_sheet_rows", "url", "TEXT"),
                ("postings", "source", "TEXT"),
                ("pending_sheet_rows", "score", "INTEGER"), ("pending_sheet_rows", "days", "INTEGER"),
-               ("run_failures", "kind", "TEXT")]   # kind: "failed" (nothing read), "partial" or "not_found"       # source: "manual" = added with "Score a posting"
+               ("run_failures", "kind", "TEXT"),
+               ("postings", "date_source", "TEXT")]
+# postings.source: "manual" (added with "Score a posting"), "careers page search", or empty (daily run)
+# postings.date_source: which date "posted" is (careers page search), e.g. "first published date"
+# run_failures.kind: "failed" (nothing read), "partial" or "not_found"
 
 
 @contextmanager
@@ -94,14 +98,20 @@ def seen_uids() -> set:
                 {r["uid"] for r in c.execute("SELECT uid FROM seen_ids")})
 
 
-def save_posting(p, why_kept: str, score: int, reason: str, run_date: str, now: str) -> None:
+CAREERS_SEARCH = "careers page search"       # source of postings found with "Search a careers page"
+
+
+def save_posting(p, why_kept: str, score: int, reason: str, run_date: str, now: str,
+                 source: Optional[str] = None, date_source: Optional[str] = None) -> None:
     with connect() as c:
         c.execute(
             "INSERT OR IGNORE INTO postings (uid, company, title, location, url, description, pay_top, "
-            "why_kept, score, reason, run_date, first_seen, posted) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "why_kept, score, reason, run_date, first_seen, posted, source, date_source) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (p.uid, p.company, p.title, p.location_display, p.url, p.description,
              p.pay_top, why_kept, score, reason, run_date, now,
-             p.posted if p.posted_reliable else None),      # None -> shown as "Unknown"
+             p.posted if p.posted_reliable else None,      # None -> shown as "Unknown"
+             source, date_source),
         )
 
 
@@ -244,8 +254,8 @@ def finish_run(run_id: int, now: str, status: str, fetched: int, matched: int, n
 def run_dates() -> List[sqlite3.Row]:
     with connect() as c:
         return list(c.execute(
-            # days with a run, plus days with a posting added manually
-            "SELECT run_date FROM runs UNION SELECT run_date FROM postings WHERE source='manual' "
+            # days with a run, plus days with a posting added manually or found by a careers page search
+            "SELECT run_date FROM runs UNION SELECT run_date FROM postings WHERE source IS NOT NULL "
             "ORDER BY run_date DESC"))
 
 

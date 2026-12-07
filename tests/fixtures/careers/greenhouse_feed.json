@@ -1,0 +1,84 @@
+{
+ "jobs": [
+  {
+   "id": 1,
+   "title": "Engineering Program Manager - Camera",
+   "first_published": "2026-12-04T10:00:00-08:00",
+   "location": {
+    "name": "San Jose, CA"
+   },
+   "absolute_url": "https://job-boards.greenhouse.io/acmerobotics/jobs/1",
+   "content": "&lt;p&gt;Own camera programs end to end.&lt;/p&gt;"
+  },
+  {
+   "id": 2,
+   "title": "Staff Technical Program Manager",
+   "first_published": "2026-12-02T10:00:00-08:00",
+   "location": {
+    "name": "San Jose, CA"
+   },
+   "absolute_url": "https://job-boards.greenhouse.io/acmerobotics/jobs/2",
+   "content": "&lt;p&gt;Lead platform programs.&lt;/p&gt;"
+  },
+  {
+   "id": 3,
+   "title": "Senior Technical Program Manager",
+   "first_published": "2026-12-05T10:00:00-08:00",
+   "location": {
+    "name": "Remote - US"
+   },
+   "absolute_url": "https://job-boards.greenhouse.io/acmerobotics/jobs/3",
+   "content": "&lt;p&gt;Run AI programs.&lt;/p&gt;"
+  },
+  {
+   "id": 4,
+   "title": "Director, Technical Program Management",
+   "first_published": "2026-12-05T10:00:00-08:00",
+   "location": {
+    "name": "San Jose, CA"
+   },
+   "absolute_url": "https://job-boards.greenhouse.io/acmerobotics/jobs/4",
+   "content": "&lt;p&gt;Lead the TPM org.&lt;/p&gt;"
+  },
+  {
+   "id": 5,
+   "title": "Senior Technical Program Manager, Validation",
+   "first_published": "2026-12-05T10:00:00-08:00",
+   "location": {
+    "name": "San Jose, CA"
+   },
+   "absolute_url": "https://job-boards.greenhouse.io/acmerobotics/jobs/5",
+   "content": "&lt;p&gt;V&amp;V.&lt;/p&gt;"
+  },
+  {
+   "id": 6,
+   "title": "Senior Technical Program Manager, Display",
+   "first_published": "2026-10-01T10:00:00-08:00",
+   "location": {
+    "name": "San Jose, CA"
+   },
+   "absolute_url": "https://job-boards.greenhouse.io/acmerobotics/jobs/6",
+   "content": "&lt;p&gt;Older posting.&lt;/p&gt;"
+  },
+  {
+   "id": 7,
+   "title": "Senior Software Engineer",
+   "first_published": "2026-12-05T10:00:00-08:00",
+   "location": {
+    "name": "San Jose, CA"
+   },
+   "absolute_url": "https://job-boards.greenhouse.io/acmerobotics/jobs/7",
+   "content": "&lt;p&gt;Code.&lt;/p&gt;"
+  },
+  {
+   "id": 8,
+   "title": "Staff Engineering Program Manager",
+   "first_published": "2026-12-03T10:00:00-08:00",
+   "location": {
+    "name": "London, UK"
+   },
+   "absolute_url": "https://job-boards.greenhouse.io/acmerobotics/jobs/8",
+   "content": "&lt;p&gt;UK role.&lt;/p&gt;"
+  }
+ ]
+}

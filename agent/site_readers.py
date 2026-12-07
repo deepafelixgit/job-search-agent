@@ -225,14 +225,18 @@ def fetch_eightfold(company: dict, known=frozenset(), older_than=None) -> List[P
                                    the newest-first read (jobs older than the last complete read, or than
                                    a week on the first read, count as already covered)
       max_pages: 5               - at most this many pages in the newest-first read (default 15)
+    Set by "Search a careers page" (never in settings.yaml):
+      search_from: "YYYY-MM-DD"  - newest first back to this date, ignoring the daily run's markers
+      sweep_max_pages: 5         - page cap for sites that can't sort newest first
     """
     from . import db
     base, domain = company["url"].rstrip("/"), company["domain"]
     pcsx = company.get("api") == "pcsx"
     out = _collected()
     today = dt.date.today()
-    newest_first = bool(pcsx and company.get("newest_first"))
-    state = db.reader_state(company["name"]) if newest_first else {}
+    search_from = company.get("search_from")
+    newest_first = bool(pcsx and (company.get("newest_first") or search_from))
+    state = db.reader_state(company["name"]) if newest_first and not search_from else {}
     found_ids: set = set()
     _note(search_ids=found_ids)
 
@@ -288,12 +292,14 @@ def fetch_eightfold(company: dict, known=frozenset(), older_than=None) -> List[P
         out[uid] = p
         return True
 
-    allow_sweep = company.get("full_sweep", True) is not False
+    allow_sweep = company.get("full_sweep", True) is not False and not search_from
     if newest_first and (not allow_sweep or not _sweep_needed(state, today)):
         # ---- daily read: newest first, one query, stop at the first page of jobs already covered
-        seen = db.search_ids(company["name"])
+        seen = set() if search_from else db.search_ids(company["name"])
         last = state.get("last_complete") or state.get("last_sweep")
-        if last:
+        if search_from:
+            covered_before = dt.date.fromisoformat(search_from)
+        elif last:
             covered_before = dt.date.fromisoformat(last) - dt.timedelta(days=COVERED_MARGIN_DAYS)
         else:   # never read completely: without sweeps, a week back is the limit
             covered_before = None if allow_sweep else today - dt.timedelta(days=7)
@@ -330,7 +336,7 @@ def fetch_eightfold(company: dict, known=frozenset(), older_than=None) -> List[P
     for qi in range(start_q, len(QUERIES)):
         query = QUERIES[qi]
         empty_pages, total = 0, 0
-        for page in range(start_page if qi == start_q else 0, 40):
+        for page in range(start_page if qi == start_q else 0, int(company.get("sweep_max_pages") or 40)):
             new_state.update(resume_query=qi, resume_page=page, sweep_due=True)
             _note(stopped_at=f'query "{query}", page {page + 1}')
             items, count = search(query, page, newest=False)
@@ -482,9 +488,14 @@ def _apple_location(loc: dict) -> str:
     return ", ".join(x for x in (name, state, country) if x)
 
 
+# jobs.apple.com treats plain words loosely ("engineering program manager" matches 4,500 jobs, so 15 pages
+# reached back only a few days); a quoted phrase matches the title words exactly.
+APPLE_QUERIES = ['"program manager"', '"program management"']
+
+
 def fetch_apple(company: dict, known=frozenset(), older_than=None) -> List[Posting]:
     out: Dict[str, Posting] = _collected()
-    for query in QUERIES:
+    for query in APPLE_QUERIES:
         for page in range(1, 16):                       # newest first, 20 per page
             loader = _apple_data(_request("GET", "https://jobs.apple.com/en-us/search", html=True, params={
                 "search": query, "sort": "newest", "location": "united-states-USA", "page": page}))

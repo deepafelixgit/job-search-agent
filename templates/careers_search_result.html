@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block main %}
+{% set c = s.counts or {} %}
+<div class="topbar"><h2>Search: {{ s.company or s.params.url }}</h2>
+  <a href="/careers-search" class="sub">New search</a></div>
+<div class="meta"><a href="{{ s.params.url }}" target="_blank" rel="noopener">{{ s.params.url }}</a>
+  &middot; Levels: {{ ['Staff and above' if s.params.staff else None, 'Senior' if s.params.senior else None] | select | join(' and ') }}
+  {% if s.period %}&middot; {{ s.period.label }}{% endif %}</div>
+
+{% if info %}<div class="notice ok">{{ info }}</div>{% endif %}
+{% if error %}<div class="notice warn">{{ error }}</div>{% endif %}
+
+{% if s.status in ('reading', 'scoring') %}
+  <div class="notice"><b>{{ 'Scoring…' if s.status == 'scoring' else 'Searching…' }}</b>
+    <span id="progress">{{ s.progress }}</span>
+    <div class="sub">Large job boards (Workday, Eightfold) can take a few minutes. This page updates by itself.</div></div>
+  <script>
+    (function poll() {
+      fetch('/api/careers-search/{{ s.id }}').then(r => r.json()).then(j => {
+        if (j.status !== '{{ s.status }}') { location.reload(); return; }
+        document.getElementById('progress').textContent = j.progress;
+        setTimeout(poll, 3000);
+      }).catch(() => setTimeout(poll, 5000));
+    })();
+  </script>
+
+{% elif s.status == 'blocked' %}
+  <div class="notice err">{{ s.error }}</div>
+  <form method="post" action="/careers-search" style="display:inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for k in ('url', 'company', 'period', 'date_from', 'date_to') %}<input type="hidden" name="{{ k }}" value="{{ s.params[k] or '' }}">{% endfor %}
+    {% if s.params.staff %}<input type="hidden" name="staff" value="1">{% endif %}
+    {% if s.params.senior %}<input type="hidden" name="senior" value="1">{% endif %}
+    {% if s.params.pick %}<input type="hidden" name="pick" value="1">{% endif %}
+    <input type="hidden" name="confirm_blocked" value="1">
+    <button type="submit" class="secondary">Search anyway</button>
+  </form>
+  <a href="/careers-search" style="margin-left:12px">Cancel</a>
+
+{% elif s.status == 'failed' %}
+  <div class="notice warn">{{ s.error }}</div>
+  {% if s.source %}<div class="meta">Job system: {{ s.source.label }}</div>{% endif %}
+
+{% else %}
+  <div class="scorebox">
+    <b>Summary</b>
+    <ul style="margin:6px 0 0 18px;padding:0">
+      <li>{{ c.found }} posting{{ '' if c.found == 1 else 's' }} found</li>
+      <li>{{ c.matched }} matched your levels and filters (TPM and EPM titles, your locations, excluded words and pay rule)</li>
+      <li>{{ c.in_period }} posted in the period ({{ s.period.label }}){% if c.no_date %}, plus {{ c.no_date }} with no posting date shown{% endif %}; older ones weren't scored</li>
+      {% if s.status == 'needs_confirm' %}
+        <li>{{ c.already }} already scored earlier; <b>{{ c.to_score }} to score</b> (estimated cost ${{ '%.2f' % s.estimate }})</li>
+      {% else %}
+        <li>{{ c.scored }} scored now{% if c.already %}, {{ c.already }} already scored earlier (not scored again){% endif %}{% if c.not_chosen %}, {{ c.not_chosen }} not chosen for scoring{% endif %}</li>
+        <li>{{ c.shown }} shown: scored {{ s.min_score }} or higher and posted in the period ({{ s.period.label }}){% if c.shown_no_date %}, or with no posting date{% endif %}{% if c.below_cutoff %}; {{ c.below_cutoff }} scored below {{ s.min_score }}{% endif %}</li>
+        <li>Scoring cost: ${{ '%.2f' % s.cost }}</li>
+      {% endif %}
+    </ul>
+    <div class="sub" style="margin-top:8px">Job system: {% if s.source.board == 'links' %}read the careers page directly{% else %}{{ s.source.label }}{% endif %}</div>
+    {% for n in s.notes %}<div class="notice warn" style="margin:8px 0 0">{{ n }}</div>{% endfor %}
+  </div>
+
+  {% if s.status == 'needs_confirm' %}
+    <form method="post" action="/careers-search/{{ s.id }}/score" id="pickform">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h3 style="margin:18px 0 4px">Choose the postings to score</h3>
+      <div class="meta" style="margin:0 0 8px">All are checked. Untick any you don't want scored.
+        <a href="#" id="pick-all">Check all</a> &middot; <a href="#" id="pick-none">Uncheck all</a></div>
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th></th><th>Role</th><th>Location</th><th>Days since posted</th><th>Level</th></tr></thead>
+        <tbody>
+        {% for p in waiting %}
+          <tr>
+            <td class="check"><input type="checkbox" name="pick_uid" value="{{ p.uid }}" checked aria-label="Score {{ p.title }}"></td>
+            <td class="role"><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.title }}</a>
+              {% if p.pay_top %}<div class="loc">Top of pay range: ${{ "{:,.0f}".format(p.pay_top) }}</div>{% endif %}</td>
+            <td class="loc">{{ p.location }}</td>
+            <td class="loc" style="white-space:nowrap">{% if p.days is none %}No posting date shown{% else %}{{ p.days }}{% endif %}</td>
+            <td class="loc">{% if p.level_not_in_title %}<span class="tag" style="background:var(--warn-bg);color:var(--warn-ink)">Level not in title</span>{% else %}{{ p.why }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <div class="actions">
+        <button type="submit" id="pickbtn">Score checked</button>
+        <span class="meta" style="margin:0" id="pickcost"></span>
+      </div>
+    </form>
+    <script>
+      (function () {
+        const boxes = document.querySelectorAll('input[name=pick_uid]'), unit = {{ s.unit_cost or 0.01 }};
+        function sync() {
+          const n = [...boxes].filter(b => b.checked).length;
+          document.getElementById('pickbtn').textContent = 'Score checked (' + n + ')';
+          document.getElementById('pickbtn').disabled = n === 0;
+          document.getElementById('pickcost').textContent = 'Estimated cost: $' + (n * unit).toFixed(2);
+        }
+        boxes.forEach(b => b.addEventListener('change', sync));
+        document.getElementById('pick-all').onclick = e => { e.preventDefault(); boxes.forEach(b => b.checked = true); sync(); };
+        document.getElementById('pick-none').onclick = e => { e.preventDefault(); boxes.forEach(b => b.checked = false); sync(); };
+        sync();
+      })();
+    </script>
+  {% else %}
+    <div class="scorebox">
+      {% if entry and preview %}
+        <b>Add {{ s.company }} to your daily search?</b> This line goes at the end of the companies list in settings.yaml:
+        <pre style="background:var(--bg);padding:8px 10px;border-radius:7px;overflow-x:auto">{{ entry }}</pre>
+        <form method="post" action="/careers-search/{{ s.id }}/add-company" style="display:inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit">Save</button>
+        </form>
+        <a href="/careers-search/{{ s.id }}" style="margin-left:12px">Cancel</a>
+      {% elif entry %}
+        <a class="btn" href="/careers-search/{{ s.id }}?preview=1" style="text-decoration:none">Add this company to my daily search</a>
+      {% else %}
+        <span class="sub">{{ why_not }}</span>
+      {% endif %}
+    </div>
+
+    {% if dated or undated %}
+    <form method="post" action="/create">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="run_date" value="{{ today }}">
+      {% for group, rows in [('Posted in the period', dated), ('No posting date shown', undated)] if rows %}
+        <h3 style="margin:18px 0 8px">{{ group }}</h3>
+        <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Fit</th><th>Company</th><th>Role</th><th>Location</th><th>Days since posted</th><th>Why</th></tr></thead>
+          <tbody>
+          {% for p in rows %}
+            <tr>
+              <td class="check"><input type="checkbox" name="uid" value="{{ p.uid }}" aria-label="Select {{ p.title }}"></td>
+              <td><span class="score {% if p.score >= 8 %}s-high{% elif p.score >= 6 %}s-mid{% else %}s-low{% endif %}">{{ p.score }}</span></td>
+              <td>{{ p.company }}
+                {% if p.existing_on %}<div><span class="tag" style="background:#eee;color:#555">already scored on {{ p.existing_on }}</span></div>{% endif %}
+                {% if p.level_not_in_title %}<div><span class="tag" style="background:var(--warn-bg);color:var(--warn-ink)">Level not in title</span></div>{% endif %}</td>
+              <td class="role"><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.title }}</a>
+                {% if p.pay_top %}<div class="loc">Top of pay range: ${{ "{:,.0f}".format(p.pay_top) }}</div>{% endif %}</td>
+              <td class="loc">{{ p.location }}</td>
+              <td class="loc" style="white-space:nowrap" title="{{ p.date_kind }}">{% if p.days is none %}Unknown{% else %}{{ p.days }}<div class="sub">{{ p.date_kind }}</div>{% endif %}</td>
+              <td class="reason">{{ p.reason }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+      {% endfor %}
+      <div class="actions">
+        <button type="submit">Create custom resume, cover letter and recruiter message</button>
+        <span class="meta" style="margin:0">Written by Claude Code on your Claude plan, one at a time (no API cost).</span>
+      </div>
+    </form>
+    {% else %}
+      <div class="empty">No postings scored {{ s.min_score }} or higher in this period.</div>
+    {% endif %}
+  {% endif %}
+{% endif %}
+{% endblock %}

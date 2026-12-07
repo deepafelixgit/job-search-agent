@@ -4,7 +4,9 @@ Keep a posting when ALL of these are true:
   1. The title is a TPM / EPM title.
   2. The title has no excluded word (Validation, Test, Quality, QA ...).
   3. Rule A (title says Senior/Staff/Principal/Lead) OR
-     Rule B (top of posted base pay >= the threshold in settings).
+     Rule B (top of posted base pay >= the threshold in settings) OR
+     Rule C (a TPM or EPM title with no level word at all, e.g. Apple's "Engineering Program
+     Manager - Camera", and no posted pay: kept as "Level not in title"; scoring judges the level).
   4. At least one location is near San Jose, or remote in the US.
 """
 from __future__ import annotations
@@ -31,6 +33,40 @@ CA_WORDS = {"ca", "california", "calif."}
 SPLIT_RE = re.compile(r"\s*(?:\||;|/|\n|\bor\b)\s*", re.I)
 PREFIX_RE = re.compile(r"^\s*(?:hybrid|on-?site|in-?office)\s*[-–—:,(]?\s*", re.I)
 REMOTE_RE = re.compile(r"\bremote\b", re.I)
+
+# The two role families that count equally: Technical Program Manager and Engineering Program Manager
+# (Apple, for one, only uses "Engineering Program Manager"), with close variants.
+TPM_FAMILY_RE = re.compile(
+    r"technical\s+program\s+manag|engineering\s+program\s+manag|(?<![A-Za-z])(?:TPM|EPM)s?(?![A-Za-z])|"
+    r"program\s+manager\s*(?:[,\-\u2013\u2014:(]|\bof\b|\bfor\b)\s*(?:the\s+)?(?:engineering|technical)", re.I)
+# Level words in a title (checked in this order)
+MANAGER_UP_RE = re.compile(r"\b(?:director|head|vice\s+president|VP|chief|(?:senior|sr\.?)\s+manager|"
+                           r"group\s+manager)\b|^\s*manager\b", re.I)
+STAFF_UP_RE = re.compile(r"\b(?:staff|principal|lead|distinguished)\b", re.I)
+SENIOR_RE = re.compile(r"\b(?:senior|sr)\b\.?", re.I)
+OTHER_LEVEL_RE = re.compile(r"\b(?:associate|junior|jr|entry|intern|internship|new\s+grad|graduate|apprentice)\b|"
+                            r"\b(?:I|II|III|IV|V)\b(?=\s*(?:[,\-\u2013\u2014(/]|$))|\b[LPT]\d\b|"
+                            r"manager\s+[1-6]\b", re.I)
+LEVEL_NOT_IN_TITLE = "Level not in title"
+
+
+def is_tpm_family(title: str) -> bool:
+    return bool(TPM_FAMILY_RE.search(title or ""))
+
+
+def level_of(title: str) -> str:
+    """'manager' (Director, Head, Senior Manager...), 'staff' (Staff, Senior Staff, Principal, Lead),
+    'senior' (Senior, Sr), 'other' (Associate, II, L4...) or 'none' (no level word)."""
+    title = title or ""
+    if MANAGER_UP_RE.search(title):
+        return "manager"
+    if STAFF_UP_RE.search(title):
+        return "staff"
+    if SENIOR_RE.search(title):
+        return "senior"
+    if OTHER_LEVEL_RE.search(title):
+        return "other"
+    return "none"
 
 
 def _words_re(words: List[str]) -> re.Pattern:
@@ -107,11 +143,41 @@ class Filter:
             return False, f"excluded word in title: {bad.group(0)}"
         senior = bool(self.senior_re.search(title))
         pay_ok = p.pay_top is not None and p.pay_top >= self.min_pay
-        if not (senior or pay_ok):
+        no_level = not senior and p.pay_top is None and is_tpm_family(title) and level_of(title) == "none"
+        if not (senior or pay_ok or no_level):
             return False, "not senior-level and posted pay below threshold or not listed"
         if not self.any_location_ok(p.locations):
             return False, "location not near San Jose or US-remote"
-        why = "senior-level title" if senior else f"pay top ${p.pay_top:,.0f}"
+        why = "senior-level title" if senior else f"pay top ${p.pay_top:,.0f}" if pay_ok else LEVEL_NOT_IN_TITLE
+        return True, why
+
+    # ---------------------------------------------------------- careers page search
+    def search_check(self, p: Posting, staff: bool, senior: bool) -> Tuple[bool, str]:
+        """The "Search a careers page" rules: TPM and EPM titles only, at the checked levels (no
+        manager or director titles); titles with no level word are kept unless their posted pay is
+        below the threshold; the same excluded words, location rule and pay rule as the daily run."""
+        title = p.title or ""
+        if not is_tpm_family(title):
+            return False, "not a TPM/EPM title"
+        bad = self.exclude_re.search(title)
+        if bad:
+            return False, f"excluded word in title: {bad.group(0)}"
+        level = level_of(title)
+        pay_ok = p.pay_top is not None and p.pay_top >= self.min_pay
+        if level == "manager":
+            return False, "manager or director title (not part of this search)"
+        if level == "staff" and not staff:
+            return False, "Staff and above not selected"
+        if level == "senior" and not senior:
+            return False, "Senior not selected"
+        if level == "none" and p.pay_top is not None and not pay_ok:
+            return False, f"level not in title and posted pay top ${p.pay_top:,.0f} is below the threshold"
+        if level == "other" and not pay_ok:
+            return False, "lower level in title and posted pay below threshold or not listed"
+        if not self.any_location_ok(p.locations):
+            return False, "location not near San Jose or US-remote"
+        why = {"staff": "Staff and above", "senior": "Senior", "none": LEVEL_NOT_IN_TITLE}.get(
+            level, f"pay top ${p.pay_top:,.0f}" if p.pay_top else "")
         return True, why
 
 

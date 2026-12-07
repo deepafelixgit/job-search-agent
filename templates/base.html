@@ -78,6 +78,7 @@
     </form>
     <div id="runmsg" class="sub" style="margin-top:8px"></div>
     <a class="date" href="/queue" style="margin-top:10px"><span>Applications being written</span></a>
+    <a class="date" href="/careers-search"><span>Search a careers page</span></a>
     <h2>Run dates</h2>
     {% for d in dates %}
       <a class="date {% if d.run_date == run_date %}active{% endif %}" href="/day/{{ d.run_date }}">
@@ -88,8 +89,8 @@
     {% endfor %}
   </aside>
   <main>{% if code_stale %}<div class="notice err" style="margin-bottom:12px"><b>The app is running older code.</b>
-    Close this window and the Terminal window, then double-click Start Job Agent again. Until then, Create, Run now
-    and Score are switched off.</div>{% endif %}{% block main %}{% endblock %}</main>
+    Close this window and the Terminal window, then double-click Start Job Agent again. Until then, Create, Run now,
+    Score and Search are switched off.</div>{% endif %}{% block main %}{% endblock %}</main>
 </div>
 <script>
   // Show "Running…" while a fetch-and-score run is in progress; refresh when it finishes.
