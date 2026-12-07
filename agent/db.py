@@ -68,10 +68,12 @@ NEW_COLUMNS = [("postings", "posted", "TEXT"), ("pending_sheet_rows", "url", "TE
                ("postings", "source", "TEXT"),
                ("pending_sheet_rows", "score", "INTEGER"), ("pending_sheet_rows", "days", "INTEGER"),
                ("run_failures", "kind", "TEXT"),
-               ("postings", "date_source", "TEXT")]
+               ("postings", "date_source", "TEXT"),
+               ("companies_checked", "last_read", "TEXT")]
 # postings.source: "manual" (added with "Score a posting"), "careers page search", or empty (daily run)
 # postings.date_source: which date "posted" is (careers page search), e.g. "first published date"
 # run_failures.kind: "failed" (nothing read), "partial" or "not_found"
+# companies_checked.last_read: the last daily run that read the company completely
 
 
 @contextmanager
@@ -158,9 +160,19 @@ def checked_companies() -> set:
         return {r["company"] for r in c.execute("SELECT company FROM companies_checked")}
 
 
+def last_reads() -> dict:
+    """{company (lower case): date of its last complete read}. Older databases fall back to the
+    first check date."""
+    with connect() as c:
+        return {r["company"]: r["last_read"] or r["first_checked"]
+                for r in c.execute("SELECT company, first_checked, last_read FROM companies_checked")}
+
+
 def mark_company_checked(company: str, run_date: str) -> None:
     with connect() as c:
-        c.execute("INSERT OR IGNORE INTO companies_checked VALUES (?,?)", (company.strip().lower(), run_date))
+        c.execute("INSERT INTO companies_checked (company, first_checked, last_read) VALUES (?,?,?) "
+                  "ON CONFLICT(company) DO UPDATE SET last_read=excluded.last_read",
+                  (company.strip().lower(), run_date, run_date))
 
 
 def add_run_failures(run_id: int, failures: List[tuple], kind: str = "failed") -> None:

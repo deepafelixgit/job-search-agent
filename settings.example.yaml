@@ -31,7 +31,9 @@ display:
 
 # The first time a company is checked (and on the first run after this setting
 # was added), only postings published in the last N days are scored. Older ones
-# are remembered as seen and never shown. After that, every new posting counts.
+# are remembered as seen and never shown. After that, a new posting counts if it
+# was posted no more than N days before the company's last complete read (so a
+# job site that suddenly shows older postings doesn't fill the day with them).
 first_check_days: 14
 
 # "Search a careers page" (web app): postings scored at least this are shown (the daily list

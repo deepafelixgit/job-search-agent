@@ -12,6 +12,9 @@ How "new" works:
 - The first time a company is checked (including every company on the first
   run after this was added), only postings published in the last
   `first_check_days` days are scored; older ones are just remembered as seen.
+- On later runs, a posting not seen before is scored only if it was posted no more than
+  `first_check_days` days before the company's last complete read (postings with no date are
+  scored). So a reader that starts reaching further back doesn't fill the day with old postings.
 """
 from __future__ import annotations
 
@@ -148,12 +151,25 @@ def run(trigger: str = "manual", dry_run: bool = False, only: list = None, retry
         kept = apply_filters(settings, unseen)
         kept_uids = {p.uid for p, _ in kept}
         filtered_out = [p.uid for p in unseen if p.uid not in kept_uids]
-        too_old = [p for p, _ in kept if p.company in first_time and p.posted and p.posted < cutoff]
+        # A posting counts as new only if it was posted recently. First check: the last
+        # first_check_days days. Later runs: no more than first_check_days before the company's last
+        # complete read, so a reader that suddenly reaches further back (a changed search, a moved
+        # board) doesn't bring months-old postings into today's list. Postings with no date are kept.
+        reads = db.last_reads()
+
+        def oldest_wanted(company):
+            last = reads.get(company.strip().lower())
+            if company in first_time or not last:
+                return cutoff
+            return (dt.date.fromisoformat(last) - dt.timedelta(days=window_days)).isoformat()
+
+        too_old = [p for p, _ in kept if p.posted and p.posted < oldest_wanted(p.company)]
         too_old_uids = {p.uid for p in too_old}
         fresh = [(p, why) for p, why in kept if p.uid not in too_old_uids]
         matched = len(kept)
         log(f"{len(unseen)} postings not seen before; {matched} passed the filters; "
-            f"{len(too_old)} skipped as older than {window_days} days (first check); {len(fresh)} to score")
+            f"{len(too_old)} skipped as too old (posted more than {window_days} days before the company's "
+            f"last complete read; on a first check, more than {window_days} days ago); {len(fresh)} to score")
 
         if dry_run:
             for p, why in kept:
@@ -199,7 +215,7 @@ def run(trigger: str = "manual", dry_run: bool = False, only: list = None, retry
 
         status = "ok" if not problems else "ok, with problems"
         message = f"{fetched} fetched, {len(unseen)} not seen before, {matched} matched, " \
-                  f"{len(too_old)} too old (first check), {new} new and scored." + \
+                  f"{len(too_old)} too old, {new} new and scored." + \
                   (" Problems: " + " | ".join(problems) if problems else "")
         db.finish_run(run_id, dt.datetime.now().isoformat(timespec="seconds"), status, fetched, matched, new, message)
         log("Run finished: " + message)
