@@ -243,6 +243,7 @@ If the recruiter message fails, the resume and cover letter are still kept and `
 | `agent/http.py`, `agent/robots.py` | Request pacing and retries; robots.txt checks |
 | `agent/filters.py` | Title, level, pay and location rules |
 | `agent/scorer.py` | Claude fit scoring |
+| `agent/held.py`, `templates/held.html` | Safety net: a company with far more new postings than usual in one day (`max_new_per_company`, default 15) is held for review, not scored; you choose which to score |
 | `agent/manual.py` | Scoring a posting from a link or pasted description |
 | `agent/evidence_gate.py` | Finding evidence for a posting, and the claim check |
 | `agent/tailor.py`, `agent/resume.py` | Resume tailoring and Word file handling |

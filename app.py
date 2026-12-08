@@ -19,7 +19,7 @@ from pathlib import Path  # noqa: E402
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, url_for  # noqa: E402
 
-from agent import app_queue, careers_search, claude_runner, db, manual  # noqa: E402
+from agent import app_queue, careers_search, claude_runner, db, held, manual  # noqa: E402
 from agent.config import OUTPUT_DIR, load_settings  # noqa: E402
 from agent.generate import generate, record_in_spreadsheet  # noqa: E402
 from agent.sheet import is_open_in_excel  # noqa: E402
@@ -36,7 +36,7 @@ RUN_STATE = {"running": False, "last": None}
 # restarted.
 APP_DIR = Path(__file__).resolve().parent
 BLOCKED_WHEN_STALE = {"create", "run_now", "retry_failed", "queue_resume", "score_posting", "rescore",
-                      "careers_search_start", "careers_search_score", "careers_search_add"}
+                      "careers_search_start", "careers_search_score", "careers_search_add", "held_decide"}
 
 
 def code_fingerprint() -> str:
@@ -113,7 +113,8 @@ def _render_day(run_date, **extra):
                            failures=db.failures_for([r["id"] for r in db.runs_on(run_date)]),
                            hidden=db.hidden_count(run_date, min_score),
                            min_score=min_score, error=request.args.get("error"),
-                           sheet_msg=request.args.get("sheet_msg"), pending=len(db.pending_rows()), **extra)
+                           sheet_msg=request.args.get("sheet_msg"), pending=len(db.pending_rows()),
+                           held=db.held_summary(), **extra)
 
 
 def _warnings(settings, row):
@@ -349,6 +350,47 @@ def careers_search_add(sid):
     return redirect(url_for("careers_search_result", sid=sid,
                             info=f"{state['company']} was added to your daily search (settings.yaml). "
                                  "The next daily run includes it."))
+
+
+# ------------------------------------------------------------------ postings held for review
+
+@app.route("/held/<company>")
+def held_review(company):
+    rows = db.held_postings(company)
+    status = held.STATUS.get(company)
+    if not rows and not status:
+        return redirect(url_for("home"))
+    settings = load_settings()
+    limit = int(settings.get("max_new_per_company", 15) or 0)
+    today = dt.date.today()
+    items = []
+    for p, why, held_on in rows:
+        try:
+            days = (today - dt.date.fromisoformat(p.posted)).days if p.posted else None
+        except ValueError:
+            days = None
+        items.append({"uid": p.uid, "title": p.title, "url": p.url, "location": p.location_display,
+                      "posted": p.posted, "days": days, "why": why, "held_on": held_on, "pay_top": p.pay_top})
+    return render_template("held.html", company=company, items=items, status=status, limit=limit,
+                           unit_cost=careers_search.cost_per_posting(), today=today.isoformat(),
+                           window=int(settings.get("first_check_days", 7) or 7),
+                           error=request.args.get("error"))
+
+
+@app.route("/held/<company>", methods=["POST"])
+def held_decide(company):
+    st = held.STATUS.get(company)
+    if st and st.get("running"):
+        return redirect(url_for("held_review", company=company))
+    if request.form.get("action") == "skip_all":
+        chosen = []
+    else:
+        chosen = request.form.getlist("pick_uid")
+        if not chosen:
+            return redirect(url_for("held_review", company=company,
+                                    error="Check at least one posting to score, or use \"Skip all\"."))
+    held.start(company, chosen)
+    return redirect(url_for("held_review", company=company))
 
 
 @app.route("/queue")

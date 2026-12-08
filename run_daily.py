@@ -27,6 +27,7 @@ import datetime as dt  # noqa: E402
 import fcntl  # noqa: E402
 import sys  # noqa: E402
 import traceback  # noqa: E402
+from collections import Counter  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor, as_completed  # noqa: E402
 
 from agent import db, http  # noqa: E402
@@ -38,6 +39,7 @@ from agent.scorer import score_posting  # noqa: E402
 
 
 RECHECK_MISSING_DAYS = 7      # a board that answered "not found" is asked again once a week
+MAX_NEW_PER_COMPANY = 15      # default for max_new_per_company in settings.yaml (0 turns it off)
 
 
 def board_key(company: dict) -> str:
@@ -167,16 +169,29 @@ def run(trigger: str = "manual", dry_run: bool = False, only: list = None, retry
         too_old_uids = {p.uid for p in too_old}
         fresh = [(p, why) for p, why in kept if p.uid not in too_old_uids]
         matched = len(kept)
+
+        # Safety net: a company that suddenly has many more new postings than usual (a changed search,
+        # a site that starts listing old or unrelated jobs) is held for review instead of scored.
+        # A first check is expected to be large, so it isn't held.
+        limit = int(settings.get("max_new_per_company", MAX_NEW_PER_COMPANY) or 0)
+        counts = Counter(p.company for p, _ in fresh)
+        spikes = {c: n for c, n in counts.items() if limit and n > limit and c not in first_time}
+        held = [(p, why) for p, why in fresh if p.company in spikes]
+        fresh = [(p, why) for p, why in fresh if p.company not in spikes]
+        for c, n in sorted(spikes.items()):
+            log(f"{c}: {n} new postings, many more than usual (more than {limit}) - held for you to review "
+                "on the web app, not scored")
         log(f"{len(unseen)} postings not seen before; {matched} passed the filters; "
             f"{len(too_old)} skipped as too old (posted more than {window_days} days before the company's "
-            f"last complete read; on a first check, more than {window_days} days ago); {len(fresh)} to score")
+            f"last complete read; on a first check, more than {window_days} days ago); "
+            f"{len(held)} held for review; {len(fresh)} to score")
 
         if dry_run:
             for p, why in kept:
-                tag = "OLD " if p.uid in too_old_uids else "NEW "
+                tag = "OLD " if p.uid in too_old_uids else "HELD" if p.company in spikes else "NEW "
                 print(f"  {tag}| {p.company} | {p.title} | {p.location_display} | posted: {p.posted or '-'} | "
                       f"pay top: {p.pay_top or '-'} | kept because: {why}")
-            return {"status": "dry-run", "matched": matched, "new": len(fresh)}
+            return {"status": "dry-run", "matched": matched, "new": len(fresh), "held": len(held)}
 
         # Only companies that were read completely are marked as checked; a failed or partial company
         # keeps its first-check window (first_check_days) for the next complete read.
@@ -195,6 +210,7 @@ def run(trigger: str = "manual", dry_run: bool = False, only: list = None, retry
             db.mark_failures_retried(retry_of, [c["name"] for c in companies], run_id)
         db.remember_ids(filtered_out, "filtered", today)
         db.remember_ids(list(too_old_uids), "old", today)
+        db.hold_postings(held, today)
         for name in fetched_ok:
             db.mark_company_checked(name, today)
 
@@ -216,6 +232,8 @@ def run(trigger: str = "manual", dry_run: bool = False, only: list = None, retry
         status = "ok" if not problems else "ok, with problems"
         message = f"{fetched} fetched, {len(unseen)} not seen before, {matched} matched, " \
                   f"{len(too_old)} too old, {new} new and scored." + \
+                  (f" Held for review (many more new postings than usual): "
+                   + ", ".join(f"{c} ({n})" for c, n in sorted(spikes.items())) + "." if spikes else "") + \
                   (" Problems: " + " | ".join(problems) if problems else "")
         db.finish_run(run_id, dt.datetime.now().isoformat(timespec="seconds"), status, fetched, matched, new, message)
         log("Run finished: " + message)

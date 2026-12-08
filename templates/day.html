@@ -92,6 +92,13 @@
   </div>
 {% endif %}
 
+{% for h in held or [] %}
+  <div class="notice warn">
+    <b>{{ h.company }}: {{ h.n }} new posting{{ '' if h.n == 1 else 's' }} held for your review</b>
+    (since {{ h.held_on }}). That's many more than usual for one day, which can mean a job site changed, so
+    they weren't scored. <a href="/held/{{ h.company | urlencode }}">Review them</a>
+  </div>
+{% endfor %}
 {% if not run_date %}
   <div class="empty">No runs yet. Click <b>Run now</b> on the left to fetch and score today's postings.</div>
 {% else %}

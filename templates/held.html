@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="topbar"><h2>{{ company }}: postings held for review</h2></div>
+{% if error %}<div class="notice warn">{{ error }}</div>{% endif %}
+
+{% if status and status.running %}
+  <div class="notice"><b>Working…</b> Scoring {{ status.to_score }} posting{{ '' if status.to_score == 1 else 's' }}.
+    This page updates by itself.</div>
+  <script>setTimeout(() => location.reload(), 3000);</script>
+{% elif status %}
+  <div class="notice ok">
+    {{ status.scored }} scored and added to <a href="/day/{{ today }}">today's list</a>
+    (cost ${{ '%.2f' % status.cost }}){% if status.skipped %}; {{ status.skipped }} skipped (they won't come back){% endif %}.
+    {% if status.failed %}Scoring failed for {{ status.failed }}; they're still below, so you can try again.{% endif %}
+  </div>
+{% endif %}
+
+{% if items and not (status and status.running) %}
+  <div class="meta">The daily run found {{ items|length }} new {{ company }} posting{{ '' if items|length == 1 else 's' }}
+    in one day, more than {{ limit }} (your <code>max_new_per_company</code> setting). That usually means the job
+    site changed (for example, it started listing old or unrelated jobs), so the agent held them instead of
+    spending money scoring them. Check the ones you want scored (about a cent each); the unchecked ones are
+    skipped and never shown again.</div>
+  <form method="post" action="/held/{{ company | urlencode }}" id="heldform">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="meta" style="margin:8px 0"><a href="#" id="pick-all">Check all</a> &middot;
+      <a href="#" id="pick-none">Uncheck all</a> &middot; <a href="#" id="pick-recent">Check those posted in the last {{ window }} days</a></div>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>Role</th><th>Location</th><th>Days since posted</th><th>Why kept</th></tr></thead>
+      <tbody>
+      {% for p in items %}
+        <tr>
+          <td class="check"><input type="checkbox" name="pick_uid" value="{{ p.uid }}" data-days="{{ p.days if p.days is not none else '' }}" aria-label="Score {{ p.title }}"></td>
+          <td class="role"><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.title }}</a>
+            {% if p.pay_top %}<div class="loc">Top of pay range: ${{ "{:,.0f}".format(p.pay_top) }}</div>{% endif %}</td>
+          <td class="loc">{{ p.location }}</td>
+          <td class="loc" style="white-space:nowrap">{% if p.days is none %}Unknown{% else %}{{ p.days }}<div class="sub">{{ p.posted }}</div>{% endif %}</td>
+          <td class="loc">{{ p.why }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="actions">
+      <button type="submit" name="action" value="score" id="pickbtn">Score checked, skip the rest</button>
+      <button type="submit" name="action" value="skip_all" class="secondary"
+              onclick="return confirm('Skip all {{ items|length }}? They won\'t be scored or shown again.')">Skip all</button>
+      <span class="meta" style="margin:0" id="pickcost"></span>
+    </div>
+  </form>
+  <script>
+    (function () {
+      const boxes = document.querySelectorAll('input[name=pick_uid]'), unit = {{ unit_cost or 0.01 }};
+      function sync() {
+        const n = [...boxes].filter(b => b.checked).length;
+        document.getElementById('pickbtn').textContent = 'Score checked (' + n + '), skip the rest';
+        document.getElementById('pickcost').textContent = 'Estimated cost: $' + (n * unit).toFixed(2);
+      }
+      boxes.forEach(b => b.addEventListener('change', sync));
+      const set = f => e => { e.preventDefault(); boxes.forEach(b => b.checked = f(b)); sync(); };
+      document.getElementById('pick-all').onclick = set(() => true);
+      document.getElementById('pick-none').onclick = set(() => false);
+      document.getElementById('pick-recent').onclick = set(b => b.dataset.days !== '' && +b.dataset.days <= {{ window }});
+      sync();
+    })();
+  </script>
+{% elif not items and status and not status.running %}
+  <div class="meta"><a href="/day/{{ today }}">Back to today's list</a></div>
+{% endif %}
+{% endblock %}

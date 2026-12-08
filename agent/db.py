@@ -7,6 +7,8 @@ Tables:
               older than the first-check window, so they're skipped next time.
               kind = 'filtered' (failed a rule) or 'old' (posted too long ago)
   companies_checked - companies the agent has already read at least once
+  held_postings - new postings held for review instead of scored, because a company suddenly had
+              many more than usual in one run (max_new_per_company); they wait for the user's choice
   runs      - one row per run (date, counts, status message)
   search_ids - every job ID a search page returned (any title), so newest-first readers can
               stop paging once they reach jobs already looked at
@@ -54,6 +56,9 @@ CREATE TABLE IF NOT EXISTS run_failures (
 CREATE TABLE IF NOT EXISTS search_ids (
     uid TEXT PRIMARY KEY, first_seen TEXT
 );
+CREATE TABLE IF NOT EXISTS held_postings (
+    uid TEXT PRIMARY KEY, company TEXT, why TEXT, data TEXT, held_on TEXT
+);
 CREATE TABLE IF NOT EXISTS missing_boards (
     company TEXT PRIMARY KEY, board TEXT, since TEXT, last_checked TEXT
 );
@@ -97,7 +102,8 @@ def seen_uids() -> set:
     """Every posting ID the agent has already dealt with (scored, filtered out, or too old)."""
     with connect() as c:
         return ({r["uid"] for r in c.execute("SELECT uid FROM postings")} |
-                {r["uid"] for r in c.execute("SELECT uid FROM seen_ids")})
+                {r["uid"] for r in c.execute("SELECT uid FROM seen_ids")} |
+                {r["uid"] for r in c.execute("SELECT uid FROM held_postings")})
 
 
 CAREERS_SEARCH = "careers page search"       # source of postings found with "Search a careers page"
@@ -147,6 +153,38 @@ def remember_ids(uids: List[str], kind: str, run_date: str) -> None:
     """Store only the ID (no details) so the posting is skipped on later runs."""
     with connect() as c:
         c.executemany("INSERT OR IGNORE INTO seen_ids VALUES (?,?,?)", [(u, kind, run_date) for u in uids])
+
+
+def hold_postings(items: List[tuple], run_date: str) -> None:
+    """items: [(Posting, why kept)] held for the user to review instead of being scored."""
+    import dataclasses
+    import json
+    with connect() as c:
+        c.executemany("INSERT OR IGNORE INTO held_postings VALUES (?,?,?,?,?)",
+                      [(p.uid, p.company, why, json.dumps(dataclasses.asdict(p)), run_date) for p, why in items])
+
+
+def held_summary() -> List[dict]:
+    """[{company, n, held_on}] for every company with postings waiting for review."""
+    with connect() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT company, COUNT(*) AS n, MIN(held_on) AS held_on FROM held_postings "
+            "GROUP BY company ORDER BY company")]
+
+
+def held_postings(company: str) -> List[tuple]:
+    """[(Posting, why kept, held on)] waiting for review for one company, newest first."""
+    import json
+    from .fetchers import Posting
+    with connect() as c:
+        rows = list(c.execute("SELECT * FROM held_postings WHERE company=?", (company,)))
+    out = [(Posting(**json.loads(r["data"])), r["why"], r["held_on"]) for r in rows]
+    return sorted(out, key=lambda t: t[0].posted or "", reverse=True)
+
+
+def drop_held(uids: List[str]) -> None:
+    with connect() as c:
+        c.executemany("DELETE FROM held_postings WHERE uid=?", [(u,) for u in uids])
 
 
 def forget_filtered_ids() -> int:
