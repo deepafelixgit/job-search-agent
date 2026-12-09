@@ -34,6 +34,21 @@
       </div>
     </form>
 {% endmacro %}
+{% macro apply_link_form() %}
+  <div class="scorebox">
+    <b>Paste the Apply link</b>
+    <form method="post" action="/careers-search" style="margin-top:8px">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% for k in ('company', 'period', 'date_from', 'date_to') %}<input type="hidden" name="{{ k }}" value="{{ s.params[k] or '' }}">{% endfor %}
+      {% if s.params.staff %}<input type="hidden" name="staff" value="1">{% endif %}
+      {% if s.params.senior %}<input type="hidden" name="senior" value="1">{% endif %}
+      {% if s.params.pick %}<input type="hidden" name="pick" value="1">{% endif %}
+      <input type="hidden" name="for_page" value="{{ s.params.for_page or s.params.url }}">
+      <input type="url" name="url" required placeholder="https://company.wd5.myworkdayjobs.com/en-US/Careers/job/...">
+      <button type="submit" style="margin-top:8px">Search this job board</button>
+    </form>
+  </div>
+{% endmacro %}
 {% set c = s.counts or {} %}
 <div class="topbar"><h2>Search: {{ s.company or s.params.url }}</h2>
   <a href="/careers-search" class="sub">New search</a></div>
@@ -74,6 +89,7 @@
 {% elif s.status == 'failed' %}
   <div class="notice warn">{{ s.error }}</div>
   {% if s.source %}<div class="meta">Job system: {{ s.source.label }}</div>{% endif %}
+  {% if s.need_link %}{{ apply_link_form() }}{% endif %}
 
 {% else %}
   <div class="scorebox">
@@ -93,6 +109,7 @@
     <div class="sub" style="margin-top:8px">Job system: {% if s.source.board == 'links' %}read the careers page directly{% else %}{{ s.source.label }}{% endif %}</div>
     {% for n in s.notes %}<div class="notice warn" style="margin:8px 0 0">{{ n }}</div>{% endfor %}
   </div>
+  {% if s.need_link %}{{ apply_link_form() }}{% endif %}
 
   {% if s.status == 'needs_confirm' %}
     <form method="post" action="/careers-search/{{ s.id }}/score" id="pickform">

@@ -277,6 +277,8 @@ def careers_search_start():
     params = {"url": f.get("url", "").strip(), "company": f.get("company", "").strip(),
               "staff": f.get("staff") == "1", "senior": f.get("senior") == "1", "pick": f.get("pick") == "1",
               "period": f.get("period", "10"), "date_from": f.get("date_from", ""), "date_to": f.get("date_to", "")}
+    if f.get("for_page", "").strip():          # an Apply link for a careers page that can't be read
+        params["for_page"] = f.get("for_page", "").strip()
     if not params["url"]:
         return _search_form(error="Please paste a careers page or job board link.", form=params)
     if not (params["staff"] or params["senior"]):

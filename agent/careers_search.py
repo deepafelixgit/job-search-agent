@@ -75,6 +75,17 @@ class SearchError(Exception):
     """A message for the person: why the search couldn't run or stopped."""
 
 
+class NeedsLink(SearchError):
+    """The careers page can't be read (it refuses automated readers) and its job board couldn't be
+    found by name: the page asks the person for the link an Apply button opens, and remembers it."""
+
+
+APPLY_LINK_HELP = ("Open any job on that site, click Apply, and paste the link of the page that opens "
+                   "(often a myworkdayjobs.com, greenhouse.io, lever.co or ashbyhq.com link). The agent will "
+                   "remember it, so this careers page works directly next time.")
+KNOWN_SITES_FILE = DATA_DIR / "careers_known_sites.json"
+
+
 # ------------------------------------------------------------------ the period
 
 def period_dates(period: str, date_from: str = "", date_to: str = "",
@@ -262,6 +273,74 @@ def greenhouse_site(html: str, page_url: str, company_name: str = "") -> Optiona
     return None
 
 
+# ------------------------------------------------------------------ finding a job board by name
+
+GENERIC_LABELS = {"www", "careers", "career", "jobs", "job", "search", "apply", "work", "join", "boards",
+                  "talent", "en", "us", "com", "co", "org", "net", "io", "ai", "hiring", "opportunities"}
+
+
+def name_candidates(url: str, *names: str) -> List[str]:
+    """Likely board names: the company name (as typed, or from the page) and the site's address."""
+    out = [_slug(n) for n in names]
+    for label in re.split(r"[.-]", _host(url).lower())[:-1]:
+        if label not in GENERIC_LABELS:
+            out.append(_slug(label))
+            for prefix in ("with", "join", "work"):
+                if label.startswith(prefix) and len(label) > len(prefix) + 2:
+                    out.append(_slug(label[len(prefix):]))
+    return list(dict.fromkeys(n for n in out if len(n) >= 2))[:3]
+
+
+def _has_feed(board: str, board_id: str) -> bool:
+    """One request to the job system's public feed: does this board exist?"""
+    from .site_readers import _request
+    try:
+        if board == "greenhouse":
+            return bool(_greenhouse_name(board_id))
+        if board == "lever":
+            return isinstance(_request("GET", f"https://api.lever.co/v0/postings/{board_id}",
+                                       params={"mode": "json", "limit": 1}), list)
+        if board == "ashby":
+            data = _request("GET", f"https://api.ashbyhq.com/posting-api/job-board/{board_id}")
+            return isinstance(data, dict) and isinstance(data.get("jobs"), list)
+    except Exception:  # noqa: BLE001 - a 404 or refusal just means "not this one"
+        return False
+    return False
+
+
+FEED_BOARDS = ("greenhouse", "lever", "ashby")      # public feeds that can be looked up by name
+
+
+def find_by_name(url: str, *names: str) -> Optional[dict]:
+    """The company's Greenhouse, Lever or Ashby board, found by trying likely names (at most 9 requests).
+    Workday and Eightfold addresses can't be guessed this way."""
+    for board_id in name_candidates(url, *names):
+        for board in FEED_BOARDS:
+            if _has_feed(board, board_id):
+                return {"board": board, "board_id": board_id}
+    return None
+
+
+def known_sites() -> dict:
+    try:
+        return json.loads(KNOWN_SITES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def known_site(url: str) -> Optional[dict]:
+    """The job board the person linked for this careers page before (see NeedsLink)."""
+    return known_sites().get(_host(url))
+
+
+def remember_site(page_url: str, entry: dict) -> None:
+    """Remember that this careers page's jobs are on the board in `entry` (a settings-style company)."""
+    sites = known_sites()
+    sites[_host(page_url)] = {k: v for k, v in entry.items() if k not in ("search_from", "sweep_max_pages")}
+    KNOWN_SITES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    KNOWN_SITES_FILE.write_text(json.dumps(sites, indent=1, sort_keys=True), encoding="utf-8")
+
+
 def _page_name(html: str) -> str:
     for tag in re.findall(r"<meta[^>]+og:site_name[^>]*>", html, re.I):   # attributes in either order
         m = re.search(r'content=["\']([^"\']+)', tag, re.I)
@@ -312,20 +391,36 @@ def resolve(url: str, settings: dict, company_name: str = "") -> dict:
     for domain, msg in UNSUPPORTED.items():
         if _on(host, domain):
             raise SearchError(msg)
-    found, html = from_url(url), ""
+    found, html, how = from_url(url), "", ""
     match = settings_match(settings, url, found)
     if not found and not match:
+        remembered = known_site(url)
+        if remembered:
+            found, how = dict(remembered), "remembered"
+            company_name = company_name or remembered.get("name", "")
+            match = settings_match(settings, url, found) or name_match(settings, company_name)
+    if not found and not match:
+        refused = ""
         try:
             html = _request("GET", url, html=True)
         except RobotsDisallowed:
-            raise SearchError(f"{host} asks automated readers not to read this page (robots.txt), so the agent won't.")
+            refused = f"{host} asks automated readers not to read this page (robots.txt)."
         except requests.HTTPError as e:
             code = getattr(e.response, "status_code", "")
-            raise SearchError(f"The careers page answered {code}" + (
-                " (the site refuses automated readers; the agent doesn't work around that)." if code in (401, 403, 429)
-                else "."))
+            if code not in (401, 403, 429):
+                raise SearchError(f"The careers page answered {code}.")
+            refused = f"{host} refuses automated readers (it answered {code}); the agent doesn't work around that."
         except requests.RequestException as e:
             raise SearchError(f"The careers page couldn't be read ({str(e)[:160]}).")
+        if refused:
+            # the page can't be read: the daily search, then a lookup by name, then ask for the Apply link
+            match = name_match(settings, company_name) or next(
+                (c for n in name_candidates(url) for c in [name_match(settings, n)] if c), None)
+            if not match:
+                found, how = find_by_name(url, company_name), "by name"
+            if not found and not match:
+                raise NeedsLink(f"{refused} Its job board couldn't be found by name either. " + APPLY_LINK_HELP)
+    if not found and not match:
         found = from_page(html, url)
         match = settings_match(settings, url, found)
         if not found and not match:
@@ -333,6 +428,9 @@ def resolve(url: str, settings: dict, company_name: str = "") -> dict:
             match = name_match(settings, company_name) or name_match(settings, _page_name(html))
         if not found and not match:
             found = greenhouse_site(html, url, company_name)
+        if not found and not match:
+            found = find_by_name(url, company_name, _page_name(html))
+            how = "by name" if found else how
         if not found and not match:
             from .site_readers import _embedded_jobs
             jobs = None
@@ -349,6 +447,7 @@ def resolve(url: str, settings: dict, company_name: str = "") -> dict:
         board = entry["board"]
     else:
         entry, board = dict(found), found["board"]
+        entry.pop("name", None)
         name = company_name.strip()
         if not name and board == "greenhouse":
             name = _greenhouse_name(entry["board_id"])
@@ -369,7 +468,7 @@ def resolve(url: str, settings: dict, company_name: str = "") -> dict:
         label += f" (board: {entry['board_id']})"
     elif board == "workday":
         label += f" ({entry['host']}, site {entry['site']})"
-    return {"entry": entry, "board": board, "label": label, "in_settings": bool(match), "html": html}
+    return {"entry": entry, "board": board, "label": label, "in_settings": bool(match), "html": html, "how": how}
 
 
 # ------------------------------------------------------------------ reading
@@ -577,8 +676,20 @@ def run(state: dict, settings: Optional[dict] = None, confirmed_blocked: bool = 
             return state
         with db.connect() as c:
             known = frozenset(r["uid"] for r in c.execute("SELECT uid FROM postings WHERE company=?", (entry["name"],)))
+        if source.get("how") == "by name":
+            state["notes"].append(f"{_host(prm['url'])} couldn't tell the agent its job board, so it was found by "
+                                  f"looking up the name \"{entry.get('board_id')}\" on {BOARD_NAMES.get(source['board'], source['board'])}. "
+                                  "If these aren't the right company's jobs, search again with the link an Apply button opens.")
+        elif source.get("how") == "remembered":
+            state["notes"].append(f"Used the job board you linked for {_host(prm['url'])} earlier.")
         found, notes = read(source, settings, date_from, known, progress)
         state["notes"] += notes
+        if prm.get("for_page") and found:                  # the Apply link worked: remember it for that page
+            remember_site(prm["for_page"], entry)
+            state["notes"].append(f"Remembered: {_host(prm['for_page'])} now searches {source['label']} directly.")
+        if source["board"] == "links" and not found:
+            state["need_link"] = True
+            state["notes"].append("No postings could be read from the careers page itself. " + APPLY_LINK_HELP)
 
         f, today = Filter(settings), dt.date.today().isoformat()
         kind = DATE_KINDS.get(source["board"], "posted date")
@@ -618,6 +729,8 @@ def run(state: dict, settings: Optional[dict] = None, confirmed_blocked: bool = 
             save(state)
             return state
         return score(state, settings)
+    except NeedsLink as e:
+        state.update(status="failed", error=str(e), progress="", need_link=True)
     except SearchError as e:
         state.update(status="failed", error=str(e), progress="")
     except Exception as e:  # noqa: BLE001 - shown on the page; details in the log

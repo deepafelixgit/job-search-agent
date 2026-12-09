@@ -204,9 +204,14 @@ marked "Level not in title"; manager and director titles aren't part of it. The 
 excluded-word, pay and blocked-company rules apply.
 
 - **Finding the postings:** the job system is recognized from the link or from the company's careers page
-  (embedded boards, Apply links), and the daily run's reader for it is used, with the same pacing. A page
-  with no job system behind it is read directly: its links to postings, one at a time, at most 60. A
-  refusal (403, 429) or robots.txt stops the search; it is never worked around.
+  (embedded boards, Apply links, Greenhouse-hosted sites), and the daily run's reader for it is used, with
+  the same pacing. When the careers page refuses automated readers (403, 429, robots.txt) or doesn't show
+  its job system, the search, in order: uses the company's entry if it's already in the daily search;
+  looks the company up by name on Greenhouse, Lever and Ashby (at most 9 feed requests); and otherwise asks
+  for the link an Apply button opens (Workday addresses can't be guessed). That link is remembered for the
+  careers page (`data/careers_known_sites.json`), so the page works directly next time. Only as a last
+  resort is a page read directly: its links to postings, one at a time, at most 60. A refusal is never
+  worked around.
 - **The period:** last 3, 7, 10 (default, `careers_search_max_age_days`), 14 or 30 days, or custom dates,
   using the best date the job system gives. Postings with no date are listed separately, never as recent.
 - **Scoring:** the daily run's scorer, so scores are comparable. Postings already in `data/jobs.db` aren't
