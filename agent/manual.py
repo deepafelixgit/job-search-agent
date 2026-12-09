@@ -280,11 +280,74 @@ def _ld_location(loc) -> str:
     return ", ".join(x for x in (a.get("addressLocality"), a.get("addressRegion"), country) if x)
 
 
-def _read_page(settings, url: str, company_hint: str = "") -> Posting:
-    """Any other careers page: only its published schema.org JobPosting details are used."""
+# Links to ONE posting on a job system the agent reads from its own feed (the page's Apply button, usually).
+POSTING_LINK = re.compile(
+    r"https?://(?:jobs\.ashbyhq\.com/[\w.-]+/[0-9a-f-]{36}"
+    r"|(?:job-boards|boards)\.greenhouse\.io/[\w.-]+/jobs/\d+"
+    r"|jobs(?:\.eu)?\.lever\.co/[\w.-]+/[0-9a-f-]{36}"
+    r"|[\w.-]+\.myworkday(?:jobs|site)\.com/[^\s\"'<>\\]*?/job/[^\s\"'<>\\]+)", re.I)
+
+
+def _phenom_job(html: str) -> Optional[dict]:
+    """The job data a Phenom careers site (careers.snowflake.com and many others) puts in the page."""
+    m = re.search(r'"jobDetail"\s*:\s*(?=\{)', html)
+    if not m:
+        return None
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(html[m.end():])
+    except ValueError:
+        return None
+    job = ((obj.get("data") or {}).get("job") if isinstance(obj, dict) else None) or {}
+    return job if job.get("title") and job.get("description") else None
+
+
+def _job_system_link(html: str, job: Optional[dict]) -> Optional[str]:
+    """The posting's link on a job system the agent reads directly: the Apply link a Phenom page names,
+    or the one posting link the page contains (pages linking to several postings are ambiguous)."""
+    apply = str((job or {}).get("applyUrl") or "")
+    if POSTING_LINK.match(apply):
+        return apply
+    links = {m.group(0).rstrip("/").split("?")[0] for m in POSTING_LINK.finditer(html)}
+    return links.pop() if len(links) == 1 else None
+
+
+def _from_phenom(job: dict, url: str, company_hint: str) -> Posting:
+    desc = html_to_text(job.get("description", ""))
+    def place(l):
+        if isinstance(l, dict):
+            return str(l.get("cityStateCountry") or l.get("location") or "")
+        return str(l or "")
+    locs = [place(l) for l in job.get("multi_location") or []] or [place(job.get("location") or job.get("cityStateCountry"))]
+    pay_top = top_of_pay_range(desc)
+    try:
+        if not pay_top and job.get("maxBase") and str(job.get("period", "year")).lower().startswith(("year", "annual")):
+            pay_top = float(job["maxBase"])
+    except (TypeError, ValueError):
+        pass
+    sid = str(job.get("reqId") or job.get("jobId") or "") or "manual-" + _hash(normalize_url(url))
+    return Posting(company=company_hint or str(job.get("companyName") or ""), source_id=sid,
+                   title=html_to_text(job["title"]).strip(), locations=[l for l in locs if l], url=url,
+                   description=desc, pay_top=pay_top, posted=iso_date(job.get("postedDate")))
+
+
+def _read_page(settings, url: str, company_hint: str = "", follow: bool = True) -> Posting:
+    """Any other careers page: its published schema.org JobPosting details. A page without them is read
+    from the job system its Apply link points to (when the agent reads that system), or from the job
+    data a Phenom careers site builds into the page."""
     from .site_readers import _request
-    ld = _job_posting_ld(_request("GET", url, html=True))
+    html = _request("GET", url, html=True)
+    ld = _job_posting_ld(html)
     if not ld:
+        job = _phenom_job(html)
+        link = _job_system_link(html, job) if follow else None
+        if link:
+            try:
+                return read_link(link, settings, company_hint, follow=False)
+            except NeedsPaste:
+                if not job:
+                    raise
+        if job:
+            return _from_phenom(job, url, company_hint)
         raise NeedsPaste("This page doesn't publish its job details in a form the agent can read reliably.")
     org = ld.get("hiringOrganization") or {}
     org = org.get("name", "") if isinstance(org, dict) else str(org)
@@ -317,7 +380,7 @@ def _hash(s: str) -> str:
     return hashlib.sha1(s.encode("utf-8")).hexdigest()[:12]
 
 
-def read_link(url: str, settings: dict, company_hint: str = "") -> Posting:
+def read_link(url: str, settings: dict, company_hint: str = "", follow: bool = True) -> Posting:
     """The posting at `url`, read from the site's own job data. Raises NeedsPaste or Blocked."""
     url = url.strip()
     if not re.match(r"^https?://", url):
@@ -377,7 +440,7 @@ def read_link(url: str, settings: dict, company_hint: str = "") -> Posting:
                 p = _read_page(settings, url, c["name"])
                 p.source_id = path[path.index("jobs") + 1]
                 return p
-        return _read_page(settings, url, company_hint)
+        return _read_page(settings, url, company_hint, follow=follow)
     except (NeedsPaste, Blocked):
         raise
     except Exception as e:      # network error, page format changed, robots.txt says no...
