@@ -27,7 +27,9 @@ RETRY_WAITS = (5, 15, 45)
 TIMEOUT = (10, 60)                       # (connect, read) seconds
 MAX_PARALLEL = 6
 SLOW_HOSTS = ("amazon.jobs", "google.com", "apple.com", "myworkdayjobs.com", "myworkdaysite.com",
-              "careers.microsoft.com")
+              # Eightfold career sites (they refuse bursts with 429 and never send Retry-After)
+              "careers.microsoft.com", "careers.qualcomm.com", "explore.jobs.netflix.net",
+              "paypal.eightfold.ai", "netapp.eightfold.ai")
 RETRY_STATUS = {500, 502, 503, 504}
 MAX_RETRY_AFTER = 300                    # seconds: the longest Retry-After we'll wait for a 429
 WAIT_429 = 60                            # seconds to wait for a 429 that doesn't say how long

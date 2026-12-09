@@ -40,6 +40,29 @@ from agent.scorer import score_posting  # noqa: E402
 
 RECHECK_MISSING_DAYS = 7      # a board that answered "not found" is asked again once a week
 MAX_NEW_PER_COMPANY = 15      # default for max_new_per_company in settings.yaml (0 turns it off)
+SERIAL_BOARDS = {"eightfold"}  # boards whose companies are read one after another, never at once
+
+
+def read_all(companies, fetch):
+    """fetch(company) for every company, 6 job boards at a time (see agent/http.py), in the same order.
+    Eightfold sites (Microsoft, Qualcomm, Netflix, PayPal, NetApp) are read one after another, never
+    at the same time: their 429s arrive together, as if they share one limit."""
+    serial = [i for i, c in enumerate(companies) if c.get("board") in SERIAL_BOARDS]
+    results = [None] * len(companies)
+
+    def one(i):
+        results[i] = fetch(companies[i])
+
+    def in_turn():
+        for i in serial:
+            one(i)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        jobs = [pool.submit(in_turn)] if serial else []
+        jobs += [pool.submit(one, i) for i in range(len(companies)) if i not in set(serial)]
+        for j in jobs:
+            j.result()
+    return results
 
 
 def board_key(company: dict) -> str:
@@ -109,8 +132,7 @@ def run(trigger: str = "manual", dry_run: bool = False, only: list = None, retry
 
         failed, partial = [], []                            # (company, error) for this run
         reader_saves = []                                   # (company, reader state, search IDs) to save
-        with ThreadPoolExecutor(max_workers=6) as pool:     # read 6 job boards at a time (see agent/http.py)
-            fetched_lists = list(pool.map(_fetch, companies))
+        fetched_lists = read_all(companies, _fetch)
         for company, (found, err) in zip(companies, fetched_lists):
             name = company.get("name")
             try:
