@@ -43,9 +43,17 @@ import docx
 from .config import ROOT, SPREADSHEET, load_settings, resume_path
 from .resume import add_page_numbers, write_cover_letter, write_tailored_resume
 
-# Rules for applications written in Claude Code (CLAUDE.md, "Writing applications")
-LETTER_WORDS = (330, 430)
-LETTER_MAX_PARAGRAPHS = 5
+# Rules for applications written in Claude Code (CLAUDE.md, "Writing applications"). The cover letter's limits
+# come from guidance/cover_letter_guide.md: 400-600 words, paragraphs 1-4, an optional 5th, and a closing.
+LETTER_WORDS = (400, 600)
+LETTER_MAX_PARAGRAPHS = 6
+# A letter paragraph must open with the candidate's own point, never by restating the job description
+# ("The role starts with...", "The role also calls for...").
+RESTATES_POSTING = re.compile(r"^(the|this) (role|position|posting|job)('s)?\b|^\w+ing\b[^.]{0,60}\bis how I\b", re.I)
+# Banned slogan-like lines from the guide (section 3)
+GUIDE_SLOGANS = [r"\bI want to be that\b", r"\bsomeone has to hold\b", r"\bas much a program problem\b",
+                 r"\bI thrive in ambiguity\b", r"\bpassionate about\b", r"\bat the intersection of\b",
+                 r"\bunique blend\b", r"\bto the standard \S+ is setting\b"]
 BODY_WORDS = (120, 220)
 BODY_MAX_CHARS = 1900
 NOTE_MAX_CHARS = 200
@@ -72,7 +80,7 @@ AI_TELLS = [(r"\bnot (just|only) [^.]{1,60}\bbut\b", '"not just X, but Y"'),
             (r"\b(robust|seamless|seamlessly|impactful|transformative)\b", "an adjective doing a fact's work")]
 # Abbreviations a reader outside the candidate's old team may not know: spell them out in letters and
 # messages ("EE" -> "electrical engineering", "QA-failed" -> "failed quality checks").
-KNOWN_ABBREVIATIONS = {"TPM", "TPMs", "AI", "ML", "VP", "VPs", "SVP", "CEO", "CTO", "CFO", "MBA", "AR", "VR", "US",
+KNOWN_ABBREVIATIONS = {"OS", "TPM", "TPMs", "AI", "ML", "VP", "VPs", "SVP", "CEO", "CTO", "CFO", "MBA", "AR", "VR", "US",
                        "USA", "UK", "EU", "NASA", "FAA", "MCP", "API", "APIs", "LLM", "LLMs", "OK"}
 PRESENT_META = re.compile(r"\bI(?:'m| am) (?:a |an |the )?[^.,;]{0,40}\bat Meta\b", re.I)
 
@@ -267,6 +275,10 @@ def check_letter(letter: dict, company: str, posting_text: str = "") -> Tuple[Li
         errors.append(f"cover letter has {len(paras)} paragraphs (at most {LETTER_MAX_PARAGRAPHS})")
     if paras and len(sentences(paras[-1])) > 3:
         errors.append(f"closing paragraph has {len(sentences(paras[-1]))} sentences (at most 3)")
+    errors += [f'paragraph {i} opens by restating the job description (open with your own point): "{p[:80]}"'
+               for i, p in enumerate(paras[1:], 2) if RESTATES_POSTING.search(p)]
+    errors += [f'banned slogan (cover_letter_guide.md, section 3): "{s}"' for s in sentences(body)
+               if any(re.search(pat, s, re.I) for pat in GUIDE_SLOGANS)]
     errors += wording_problems(body)
     errors += abbreviations(body, posting_text)
     errors += [f'tells the company what it needs: "{s}"' for s in sentences(body) if prescribes(s, company)]

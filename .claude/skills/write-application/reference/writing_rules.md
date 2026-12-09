@@ -1,9 +1,18 @@
 # Writing rules: resume, cover letter, recruiter message
 
+`guidance/cover_letter_guide.md` (the guide) and the Story Bank in `evidence/story_bank.md`
+come first. Read both in full for every posting. The cover
+letter follows the guide, which overrides anything below about the letter. The resume and the recruiter
+message use the Story Bank (`evidence/story_bank.md`: facts and required framing, e.g. "AI-generated code fixes"
+with no "bugs"; "2 months", never "7 weeks"; "originated" only where marked; what she did not own on
+Ray-Ban Meta) and its style rules (section 3: senior leader's voice, no slogans, commercial names, public
+figures, programs kept separate, no hedges), plus the rules below.
+
 Specifics about the candidate live in `settings.yaml` under `personal.positioning` (private, never copied
 here): `who_i_am`, `level`, `products`, `program_types`, `ai_lead`, `personal_ai_projects`, `safety_tie`,
-`boundaries`, `benchmark_dir`. The reviewed example application in `benchmark_dir` is the model for
-structure, depth and tone. Never copy its wording.
+`boundaries`, `benchmark_dir`. The reviewed example application in `benchmark_dir` is the model for the
+resume and the recruiter message; the guide's model letter (section 5) is the model for the cover letter.
+Never copy either one's wording.
 
 Standing rules from CLAUDE.md always apply: commercial names only (never internal codenames), numbers
 exactly as in verified_metrics.txt, never merge two programs or metrics, never use a [CONFIRM] line,
@@ -40,25 +49,16 @@ Senior voice, every time the candidate's role is introduced (letter opening, mes
      scope from verified_metrics.txt (teams, reviews). See the summary in the `benchmark_dir` resume.
   4. Last sentence (engineering roots): exactly as in the base resume.
 
-## Cover letter: 330 to 430 words of body text, 5 paragraphs or fewer, one page
+## Cover letter: follow the guide
 
-- Greeting "Dear <Company> Hiring Team," unless the posting names the hiring manager; closing "Sincerely,".
-- Paragraph 1, opening: a specific, sourced company fact about why now (from the company facts step), tied
-  in the next sentence to the problem that fact creates and to what the candidate led. If no usable fact
-  exists, open with one sentence connecting the candidate's experience to what the role does.
-- Paragraphs 2 to 4: each names one of the posting's asks in the posting's own words, then answers it with
-  the story or proof from the asks map. The first ask gets the in-depth story; the second and third one
-  strong proof each (a proof may combine two short related examples). Vary how each ask is introduced so it
-  never reads like a template: not "The posting's first ask is... The posting's second ask is...".
-- Closing paragraph, 3 sentences at most: why this company, tied to something the candidate did where
-  that's true (for an autonomy or safety company, `safety_tie`), and a polite request to talk.
-- AI: only when the posting values AI, ML or automation, and then as the answer to that ask, never a
-  stand-alone sentence. Lead with `ai_lead`. `personal_ai_projects` only for roles about AI products,
-  agents or developer tools.
-- Never tell the company what it needs or should do. Naming the posting's own asks, attributed to the
-  posting or the role ("The role also calls for..."), is fine.
-- The candidate's Meta employment is in the past ("I was", "I led"), never "I'm a ... at Meta".
-- Never claim anything in `boundaries`.
+Everything about the letter (workflow, structure, length of 400 to 600 words on one page, style rules,
+model letter, review checklist) is in the guide; its facts come from the Story Bank. Company news appears only when it connects
+to a specific fact in the candidate's work, and the AI projects only as section 4.12 of `evidence/story_bank.md` allows;
+neither is required. The renderer checks the length (400 to 600 words, at most 6 paragraphs), paragraphs
+that open by restating the job description, and the guide's banned phrases. What content.json still
+needs: greeting "Dear <Company> Hiring Team," unless the posting names the hiring manager; closing
+"Sincerely,". These project rules still hold: the Meta employment is in the past ("I was", "I led"); never
+claim anything in `boundaries`; never tell the company what it needs.
 
 ## Recruiter message (model: the recruiter message in `benchmark_dir`)
 
@@ -84,13 +84,15 @@ Message body: 120 to 220 words and at most 1,900 characters, in this order:
     - <second ask>. <proof>
     - <third ask>. <proof>                (two bullets when the posting has only two distinct asks)
 
-    <one sentence about the company, using a fact from the company facts step>
+    <one sentence on why this company; a news item only if it connects to a specific fact in the work>
     Would you be open to a brief conversation about the role? If someone else would be the better person
     to speak with, I'd be grateful if you could point me to them.
 
     Thank you for your time,
     <name>
 
+Proof points come from the Story Bank, with its framing.
+AI projects (story_bank.md, section 4.12) only for roles about AI tooling, agents or developer platforms, in one clause.
 Plain "- " lines only; no **, #, backticks or other Markdown. Proof points are different from the cover
 letter's sentences (shared facts are fine; don't repeat 12 or more words in a row).
 

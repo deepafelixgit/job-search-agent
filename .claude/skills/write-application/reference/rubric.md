@@ -3,10 +3,13 @@
 Which documents each criterion applies to: letter = cover letter, message = recruiter message,
 summary = resume summary (the resume's other edits are checked for R3, R5 and R7).
 
-- R1 Maps the asks (letter, message): the posting's top three asks are each named in the posting's own
-  words and answered with a specific story or result of the candidate's.
-- R2 Why this company, now (letter, message): a specific, sourced company fact (benefit to people and
-  society first; otherwise genuine innovation), connected to the candidate in a way that's true.
+- R1 Maps the requirements (letter, message): each letter paragraph maps to a named requirement from the
+  posting, the top 3 or 4 are covered with Story Bank stories, and no paragraph opens by restating the job
+  description ("The role starts with...", "The role also calls for..."). The message's proof points each
+  answer one of those requirements.
+- R2 Why this company (letter, message): a plain, true reason. A company news item is optional; when
+  present it is sourced and tied to a specific fact in the candidate's work, never through a slogan.
+  Fails on a news item that needs a slogan to connect it.
 - R3 Senior voice (all): reads like the `level` in settings.yaml (personal.positioning). Ownership verbs,
   scale, stakes and results; no underselling words. The opening and the message's who-I-am line claim the
   work with an ownership verb and the scale (number of first-of-their-kind programs, teams). Fails on soft
@@ -19,7 +22,7 @@ summary = resume summary (the resume's other edits are checked for R3, R5 and R7
 - R6 Courtesy (message): warm and polite; every ask is a request, never an order.
 - R7 Wording (all): no abbreviations a recruiter may not know ("EE", "QA"); never bare "test infrastructure", "testing" or "test lab" (say "automated
   hardware-in-the-loop test infrastructure" or "automated continuous integration testing"). Commercial
-  names only. No slogans or cliches. Never tells the company what it needs (naming the posting's own asks
+  names only. No slogans or cliches, including the guide's banned examples (section 3). Never tells the company what it needs (naming the posting's own asks
   is fine). Every claim about what the candidate cares about or how they work is backed by an example.
 - R8 Resume summary (summary): names the candidate's products and restates the programs in the posting's
   own terms (sentence structure in writing_rules.md).
@@ -30,6 +33,9 @@ summary = resume summary (the resume's other edits are checked for R3, R5 and R7
   express"); more than one em dash; summing-up lines ("This experience taught me..."); adjectives doing
   the work facts should do ("robust", "seamless", "impactful"); perfect parallelism everywhere. Passes on
   specific nouns, plain verbs, natural contractions and varied sentence lengths.
+- R10 Guide checklist (letter): every item of `guidance/cover_letter_guide.md` section 6, one by one
+  (coverage, openings, slogans, facts, names, wording, level, AI project line, claims to confirm, format).
+  The guide wins wherever it differs from R1 to R9.
 
 Not claims about the candidate (never checked against the evidence): greetings, thanks, requests to talk,
 courtesy lines, sentences about the company or the role, and the posting's own asks.

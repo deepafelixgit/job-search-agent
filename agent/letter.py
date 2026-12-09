@@ -164,9 +164,10 @@ STANDARD = [
                 "request to talk about the role, the way a person would write it. No question posed for discussion "
                 "(not \"how your team decides...\"), no list of topics, no AI project, and no stock line like "
                 "\"I look forward to hearing from you\"."),
-    ("project", "The AI project gets ONE plain sentence in a body paragraph (not the final paragraph): what the "
-                "candidate built and what it does, in everyday words. It never says that AI checks, fact-checks "
-                "or screens the candidate's claims, letter or resume."),
+    ("project", "The AI project is optional (story_bank.md, section 4.12): at most ONE plain sentence in a "
+                "body paragraph, and only when the role values AI, agents or developer tools; otherwise none. "
+                "It says what the candidate built and what it does, in everyday words, and never says that AI "
+                "checks, fact-checks, screens or writes the candidate's claims, letter or resume."),
     ("backed", "Every claim about the candidate is backed by the evidence: a named program, outcome or metric."),
 ]
 STANDARD_TEXT = "\n".join(f"- [{k}] {v}" for k, v in STANDARD)
@@ -209,8 +210,9 @@ it to the candidate's work only if the link is direct; never force a comparison 
 6. news: which VERIFIED NEWS item (if any) fits naturally and where; "none" if none fits - don't force it.
 7. closing_topic: the final paragraph in a few words - the why-company sentence plus a simple request to talk \
 about the role. At most 2 sentences. No question posed for discussion and no stock phrases.
-8. project_mention: ONE plain sentence on the AI project(s) in PROJECT FACTS: what was built and what it does, in \
-everyday words, placed in a body paragraph before the final one ("" if none). Never say that it checks, \
+8. project_mention: "" unless the role values AI, agents or developer tools. Then ONE plain sentence on the AI \
+project(s) in PROJECT FACTS: what was built and what it does, in everyday words, placed in a body paragraph before \
+the final one. Never say that it checks, \
 fact-checks or screens the candidate's claims, letter or resume.
 
 The letter will be held to this standard:
@@ -268,8 +270,8 @@ tie in words: never reuse or calculate from the company's numbers.
 never take facts from them.
 - Never say how many companies the job search agent covers (no "200+ companies" or similar), even though the \
 resume does.
-- The AI project(s) in PROJECT FACTS get exactly ONE plain sentence, inside a body paragraph before the final \
-paragraph. Say what was built and what it does in everyday words. Only state facts from PROJECT FACTS, in their \
+- The AI project(s) in PROJECT FACTS get ONE plain sentence only when the plan has a project_mention (the role \
+values AI, agents or developer tools), inside a body paragraph before the final paragraph; otherwise none. Say what was built and what it does in everyday words. Only state facts from PROJECT FACTS, in their \
 wording about tools (if PROJECT FACTS don't name a tool, don't name one). Never say that AI checks, fact-checks \
 or screens the candidate's claims, letter or resume.
 - The final paragraph is at most 2 plain sentences: why this company, and a simple request to talk about the \

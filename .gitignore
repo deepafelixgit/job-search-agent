@@ -22,6 +22,9 @@ __pycache__/
 # Self/peer/performance reviews - private
 evidence/
 
+# Writing guidance (cover letter guide) - private
+guidance/
+
 # Example cover letters (tone and structure references) - private
 style_examples/
 
