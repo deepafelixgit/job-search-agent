@@ -83,5 +83,49 @@ class PhenomPageData(unittest.TestCase):
                 manual.read_link(PAGE_URL, SETTINGS)
 
 
+class ClosedPostings(unittest.TestCase):
+    def test_a_greenhouse_posting_that_answers_not_found_on_a_live_board_is_closed(self):
+        from agent.fetchers import BoardNotFound
+
+        def get(url, **k):
+            if "/jobs/" in url:
+                raise BoardNotFound("Board not found")
+            return {"name": "Snowcap"}
+        with mock.patch("agent.fetchers._get", get):
+            with self.assertRaises(manual.NeedsPaste) as e:
+                manual.read_link("https://job-boards.greenhouse.io/snowcap/jobs/123", SETTINGS)
+        self.assertIn("isn't on Snowcap's job board any more", str(e.exception))
+
+    def test_a_greenhouse_board_that_is_gone_says_so(self):
+        from agent.fetchers import BoardNotFound
+
+        def get(url, **k):
+            raise BoardNotFound("Board not found")
+        with mock.patch("agent.fetchers._get", get):
+            with self.assertRaises(manual.NeedsPaste) as e:
+                manual.read_link("https://job-boards.greenhouse.io/snowcap/jobs/123", SETTINGS)
+        self.assertIn("job board wasn't found", str(e.exception))
+
+    def test_a_workday_posting_that_answers_403_on_a_live_board_is_closed(self):
+        import requests
+
+        def req(method, url, **k):
+            if method == "GET":
+                r = requests.Response()
+                r.status_code = 403
+                raise requests.HTTPError("403", response=r)
+            return {"total": 5, "jobPostings": []}
+        with mock.patch("agent.site_readers._request", req):
+            with self.assertRaises(manual.NeedsPaste) as e:
+                manual.read_link("https://acme.wd5.myworkdayjobs.com/External/job/San-Jose/TPM_R1", SETTINGS)
+        self.assertIn("may have closed", str(e.exception))
+
+    def test_greenhouse_jobs_on_a_front_end_site_are_matched_by_the_path(self):
+        settings = dict(SETTINGS, companies=[{"name": "Lyft", "board": "greenhouse", "board_id": "lyft"}])
+        with mock.patch.object(manual, "_read_greenhouse", lambda s, b, j: (b, j)):
+            got = manual.read_link("https://app.careerpuck.com/job-board/lyft/job/89?gh_jid=89", settings)
+        self.assertEqual(got, ("lyft", "89"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -59,6 +59,26 @@ class Names(Base):
         self.assertEqual(cs.name_candidates("https://careers.withwaymo.com/"), ["withwaymo", "waymo"])
 
 
+class AddressNames(Base):
+    SETTINGS = dict(EXAMPLE, companies=[{"name": n, "board": "greenhouse", "board_id": n.lower()}
+                                        for n in ("Pinterest", "Roku", "Lyft", "Waymo")])
+
+    def test_careers_words_are_trimmed_from_the_address(self):
+        self.assertEqual(cs.name_candidates("https://www.pinterestcareers.com/"), ["pinterestcareers", "pinterest"])
+        self.assertEqual(cs.name_candidates("https://www.lifeatspotify.com/jobs"), ["lifeatspotify", "spotify"])
+        self.assertEqual(cs.name_candidates("https://www.workato.com/careers"), ["workato"])   # never "ato"
+
+    def test_the_daily_search_company_named_in_the_address_or_path(self):
+        for url, name in [("https://www.pinterestcareers.com/", "Pinterest"), ("https://www.weareroku.com/", "Roku"),
+                          ("https://app.careerpuck.com/job-board/lyft", "Lyft"), ("https://careers.withwaymo.com/", "Waymo")]:
+            self.assertEqual(cs.address_match(self.SETTINGS, url)["name"], name, url)
+        self.assertIsNone(cs.address_match(self.SETTINGS, "https://search-careers.gm.com/en/"))
+
+    def test_a_blocked_page_named_after_a_daily_search_company_uses_its_entry(self):
+        src, tried = self.resolve("https://www.pinterestcareers.com/", settings=self.SETTINGS)
+        self.assertEqual((src["entry"]["name"], src["in_settings"], tried), ("Pinterest", True, []))
+
+
 class BlockedPage(Base):
     def test_a_company_already_in_the_daily_search_uses_its_entry(self):
         settings = dict(EXAMPLE, companies=[{"name": "Motor Co", "board": "workday", "host": "motorco.wd5.myworkdayjobs.com",

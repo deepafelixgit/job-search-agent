@@ -275,20 +275,46 @@ def greenhouse_site(html: str, page_url: str, company_name: str = "") -> Optiona
 
 # ------------------------------------------------------------------ finding a job board by name
 
-GENERIC_LABELS = {"www", "careers", "career", "jobs", "job", "search", "apply", "work", "join", "boards",
+GENERIC_LABELS = {"www", "app", "careerpuck", "careers", "career", "jobs", "job", "search", "apply", "work", "join", "boards",
                   "talent", "en", "us", "com", "co", "org", "net", "io", "ai", "hiring", "opportunities"}
 
 
-def name_candidates(url: str, *names: str) -> List[str]:
+PREFIXES = ("weare", "with", "join", "lifeat")         # unambiguous only: never a company name's start
+SUFFIXES = ("careers", "career", "jobs")
+
+
+def _trimmed(label: str) -> List[str]:
+    """pinterestcareers -> pinterest, weareroku -> roku, withwaymo -> waymo, lifeatspotify -> spotify."""
+    out, todo = [], [label]
+    while todo:
+        x = todo.pop()
+        cuts = [x[len(a):] for a in PREFIXES if x.startswith(a)] + [x[:-len(a)] for a in SUFFIXES if x.endswith(a)]
+        for y in cuts:
+            if len(y) > 2 and y not in out:
+                out.append(y)
+                todo.append(y)
+    return out
+
+
+def name_candidates(url: str, *names: str, limit: int = 3) -> List[str]:
     """Likely board names: the company name (as typed, or from the page) and the site's address."""
     out = [_slug(n) for n in names]
     for label in re.split(r"[.-]", _host(url).lower())[:-1]:
         if label not in GENERIC_LABELS:
-            out.append(_slug(label))
-            for prefix in ("with", "join", "work"):
-                if label.startswith(prefix) and len(label) > len(prefix) + 2:
-                    out.append(_slug(label[len(prefix):]))
-    return list(dict.fromkeys(n for n in out if len(n) >= 2))[:3]
+            out += [_slug(label)] + _trimmed(_slug(label))
+    out = [n for n in dict.fromkeys(n for n in out if len(n) >= 2) if n not in GENERIC_LABELS]
+    return out[:limit] if limit else out
+
+
+def address_match(settings: dict, url: str) -> Optional[dict]:
+    """The daily-search company named in the careers page's address (www.pinterestcareers.com,
+    www.weareroku.com) or its path (app.careerpuck.com/job-board/lyft)."""
+    path = [_slug(x) for x in urlsplit(url).path.split("/") if x]
+    for n in name_candidates(url, limit=0) + [x for x in path if x not in GENERIC_LABELS and len(x) > 2]:
+        c = name_match(settings, n)
+        if c:
+            return c
+    return None
 
 
 def _has_feed(board: str, board_id: str) -> bool:
@@ -414,8 +440,7 @@ def resolve(url: str, settings: dict, company_name: str = "") -> dict:
             raise SearchError(f"The careers page couldn't be read ({str(e)[:160]}).")
         if refused:
             # the page can't be read: the daily search, then a lookup by name, then ask for the Apply link
-            match = name_match(settings, company_name) or next(
-                (c for n in name_candidates(url) for c in [name_match(settings, n)] if c), None)
+            match = name_match(settings, company_name) or address_match(settings, url)
             if not match:
                 found, how = find_by_name(url, company_name), "by name"
             if not found and not match:
@@ -425,7 +450,8 @@ def resolve(url: str, settings: dict, company_name: str = "") -> dict:
         match = settings_match(settings, url, found)
         if not found and not match:
             # the company's name on the page (or as typed) is already in the daily search
-            match = name_match(settings, company_name) or name_match(settings, _page_name(html))
+            match = (name_match(settings, company_name) or name_match(settings, _page_name(html))
+                     or address_match(settings, url))
         if not found and not match:
             found = greenhouse_site(html, url, company_name)
         if not found and not match:

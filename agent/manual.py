@@ -94,9 +94,32 @@ def _slug(s: str) -> str:
 
 # ------------------------------------------------------------------ site readers (one posting each)
 
-def _read_greenhouse(settings, board: str, jid: str) -> Posting:
+CLOSED = "That posting isn't on {name} job board any more (it may have closed)."
+
+
+def _poss(name: str) -> str:
+    return (name + "'" if name.endswith("s") else name + "'s") if name else "the company's"
+
+
+def _gone(board_url: str, name: str) -> NeedsPaste:
+    """A single posting answered "not found": closed, if its job board still answers; else the board moved."""
     from .fetchers import _get
-    j = _get(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{jid}", pay_transparency="true")
+    try:
+        board = _get(board_url)
+    except Exception:  # noqa: BLE001 - the board itself is gone or refusing
+        return NeedsPaste(f"{_poss(name)} job board wasn't found at {board_url.split('?')[0]} (the company may have "
+                          "moved it). Paste the job description instead.")
+    if isinstance(board, dict) and board.get("name") and name.islower():   # only the board ID was known
+        name = board["name"]
+    return NeedsPaste(CLOSED.format(name=_poss(name)))
+
+
+def _read_greenhouse(settings, board: str, jid: str) -> Posting:
+    from .fetchers import BoardNotFound, _get
+    try:
+        j = _get(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{jid}", pay_transparency="true")
+    except BoardNotFound:
+        raise _gone(f"https://boards-api.greenhouse.io/v1/boards/{board}", _name(settings, board, board="greenhouse", board_id=board))
     name = _name(settings, j.get("company_name") or "", board="greenhouse", board_id=board)
     p = greenhouse_posting(name, j)
     for rng in j.get("pay_input_ranges") or []:          # pay listed outside the description
@@ -107,18 +130,26 @@ def _read_greenhouse(settings, board: str, jid: str) -> Posting:
 
 
 def _read_lever(settings, board: str, jid: str) -> Posting:
-    from .fetchers import _get
-    j = _get(f"https://api.lever.co/v0/postings/{board}/{jid}")
+    from .fetchers import BoardNotFound, _get
+    try:
+        j = _get(f"https://api.lever.co/v0/postings/{board}/{jid}")
+    except BoardNotFound:
+        raise _gone(f"https://api.lever.co/v0/postings/{board}?limit=1", _name(settings, board, board="lever", board_id=board))
     return lever_posting(_name(settings, "", board="lever", board_id=board), j)
 
 
 def _read_ashby(settings, board: str, jid: str) -> Posting:
-    from .fetchers import fetch_ashby
+    from .fetchers import BoardNotFound, fetch_ashby
     company = _settings_company(settings, board="ashby", board_id=board) or {"name": "", "board_id": board}
-    for p in fetch_ashby(company):
+    try:
+        postings = fetch_ashby(company)
+    except BoardNotFound:
+        raise NeedsPaste(f"{_poss(company['name'] or board)} Ashby job board wasn't found (the company may have "
+                         "moved it). Paste the job description instead.")
+    for p in postings:
         if p.source_id == jid:
             return p
-    raise NeedsPaste("That posting isn't on the company's Ashby job board any more (it may have closed).")
+    raise NeedsPaste(CLOSED.format(name=_poss(company["name"])))
 
 
 def _read_workday(settings, url: str) -> Posting:
@@ -134,7 +165,21 @@ def _read_workday(settings, url: str) -> Posting:
         tenant, site = path[r + 1], path[r + 2]
     else:
         tenant, site = host.split(".")[0], path[k - 1]
-    data = _request("GET", f"https://{host}/wday/cxs/{tenant}/{site}/{'/'.join(path[k:])}")
+    import requests
+    try:
+        data = _request("GET", f"https://{host}/wday/cxs/{tenant}/{site}/{'/'.join(path[k:])}")
+    except requests.HTTPError as e:
+        if getattr(e.response, "status_code", 0) not in (403, 404):
+            raise
+        # Workday answers 403 (or 404) for a posting it has taken down; check the board itself answers
+        name = _name(settings, tenant, board="workday", host=host)
+        try:
+            _request("POST", f"https://{host}/wday/cxs/{tenant}/{site}/jobs",
+                     json_body={"limit": 1, "offset": 0, "searchText": "", "appliedFacets": {}})
+        except Exception:  # noqa: BLE001
+            raise NeedsPaste(f"{_poss(name)} Workday job board refused the request, so the agent stopped (it never "
+                             "works around a refusal). Paste the job description instead.")
+        raise NeedsPaste(CLOSED.format(name=_poss(name)))
     info = data.get("jobPostingInfo") or {}
     org = re.sub(r"^\d+\s+", "", (data.get("hiringOrganization") or {}).get("name", ""))
     name = _name(settings, org, board="workday", host=host)
@@ -399,10 +444,11 @@ def read_link(url: str, settings: dict, company_hint: str = "", follow: bool = T
             if "jobs" in path:
                 k = path.index("jobs")
                 return _read_greenhouse(settings, path[k - 1], path[k + 1])
-        if "gh_jid" in q:                                        # Greenhouse job on the company's own site
+        if "gh_jid" in q:          # Greenhouse job on the company's own site, or a front end (careerpuck.com/lyft)
+            where = [_slug(host)] + [_slug(x) for x in path]
             for c in settings.get("companies", []):
-                if c.get("board") == "greenhouse" and (_slug(c.get("board_id")) in _slug(host)
-                                                       or _slug(c["name"]) in _slug(host)):
+                if c.get("board") == "greenhouse" and any(
+                        _slug(c.get("board_id")) in w or _slug(c["name"]) in w for w in where if w):
                     return _read_greenhouse(settings, c["board_id"], q["gh_jid"][0])
         if _on(host, "lever.co") and len(path) >= 2:
             return _read_lever(settings, path[0], path[1])
