@@ -112,6 +112,30 @@ class FromCompanyPage(unittest.TestCase):
         self.assertEqual((src["board"], src["entry"]["board_id"], src["entry"]["name"]), ("ashby", "nimbus", "Nimbus AI"))
         self.assertIn("Ashby", src["label"])
 
+    def test_greenhouse_hosted_site_already_in_the_daily_search_uses_its_entry(self):
+        settings = dict(SETTINGS, companies=SETTINGS["companies"] + [
+            {"name": "Lumen Drive", "board": "greenhouse", "board_id": "lumendrive"}])
+        with mock.patch("agent.site_readers._request", lambda *a, **k: fixture("company_greenhouse_hosted.html")), \
+             mock.patch.object(cs, "_greenhouse_name", side_effect=AssertionError("no probe needed")):
+            src = cs.resolve("https://careers.withlumendrive.com/", settings)
+        self.assertEqual((src["board"], src["entry"]["board_id"], src["in_settings"]),
+                         ("greenhouse", "lumendrive", True))
+
+    def test_greenhouse_hosted_site_finds_its_public_board(self):
+        tried = []
+
+        def name(board_id):
+            tried.append(board_id)
+            return "Lumen Drive" if board_id == "lumendrive" else ""
+        with mock.patch.object(cs, "_greenhouse_name", name):
+            found = cs.greenhouse_site(fixture("company_greenhouse_hosted.html"), "https://careers.withlumendrive.com/")
+        self.assertEqual(found, {"board": "greenhouse", "board_id": "lumendrive"})
+        self.assertLessEqual(len(tried), 4)
+
+    def test_a_page_not_on_greenhouse_is_not_probed(self):
+        with mock.patch.object(cs, "_greenhouse_name", side_effect=AssertionError("probed")):
+            self.assertIsNone(cs.greenhouse_site(fixture("plain_careers.html"), "https://www.example.com/careers"))
+
     def test_page_with_a_built_in_job_list(self):
         src = self.resolve(fixture("nextjs_careers.html"), url="https://cursor.com/careers")
         self.assertEqual((src["board"], src["entry"]["url"]), ("careers_page", "https://cursor.com/careers"))

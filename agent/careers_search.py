@@ -231,10 +231,42 @@ def settings_match(settings: dict, url: str, found: Optional[dict]) -> Optional[
     return None
 
 
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
+def name_match(settings: dict, name: str) -> Optional[dict]:
+    """The company in settings.yaml with this name (ignoring case, spaces and punctuation)."""
+    want = _slug(name)
+    if not want:
+        return None
+    return next((c for c in settings.get("companies") or [] if _slug(c.get("name", "")) == want), None)
+
+
+# A careers site hosted by Greenhouse under the company's own address (e.g. careers.withwaymo.com):
+# its pages load Greenhouse's scripts or link postings with ?gh_jid=, but never name the board.
+GREENHOUSE_SITE = re.compile(r"/greenhouse/[a-z_]+controller|[?&]gh_jid=", re.I)
+
+
+def greenhouse_site(html: str, page_url: str, company_name: str = "") -> Optional[dict]:
+    """For a Greenhouse-hosted careers site, find its public Greenhouse board by trying the company's
+    name and the site's address (one feed request each, at most 4)."""
+    if not GREENHOUSE_SITE.search(html or ""):
+        return None
+    labels = [l for l in _host(page_url).split(".")[:-1] if l not in ("www", "careers", "jobs", "job", "boards")]
+    tries = [_slug(company_name), _slug(_page_name(html))] + [_slug(l) for l in labels]
+    tries += [t[len(p):] for t in list(tries) for p in ("with", "join", "work") if t.startswith(p) and len(t) > len(p) + 2]
+    for board_id in list(dict.fromkeys(t for t in tries if t))[:4]:
+        if _greenhouse_name(board_id):
+            return {"board": "greenhouse", "board_id": board_id}
+    return None
+
+
 def _page_name(html: str) -> str:
-    m = re.search(r'<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\']([^"\']+)', html, re.I)
-    if m:
-        return html_to_text(m.group(1)).strip()
+    for tag in re.findall(r"<meta[^>]+og:site_name[^>]*>", html, re.I):   # attributes in either order
+        m = re.search(r'content=["\']([^"\']+)', tag, re.I)
+        if m:
+            return html_to_text(m.group(1)).strip()
     m = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
     if m:
         title = html_to_text(m.group(1)).strip()
@@ -296,7 +328,12 @@ def resolve(url: str, settings: dict, company_name: str = "") -> dict:
             raise SearchError(f"The careers page couldn't be read ({str(e)[:160]}).")
         found = from_page(html, url)
         match = settings_match(settings, url, found)
-        if not found:
+        if not found and not match:
+            # the company's name on the page (or as typed) is already in the daily search
+            match = name_match(settings, company_name) or name_match(settings, _page_name(html))
+        if not found and not match:
+            found = greenhouse_site(html, url, company_name)
+        if not found and not match:
             from .site_readers import _embedded_jobs
             jobs = None
             try:
