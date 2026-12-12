@@ -2,7 +2,7 @@
 {% block main %}
 {% set f = form or {} %}
 <div class="topbar"><h2>Search a careers page</h2></div>
-<div class="meta">Paste a company's careers page or job board link. The agent finds its Technical Program Manager and
+<div class="meta">Type a company's name, or paste its careers page or job board link. The agent finds its Technical Program Manager and
   Engineering Program Manager postings at the levels you check, scores the ones posted in the period you choose
   (about a cent each, the same scoring as the daily run), and shows those scoring
   {{ min_score if min_score is defined else 6 }} or higher.</div>
@@ -12,13 +12,21 @@
 <div class="scorebox">
   <form method="post" action="/careers-search" id="searchform">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Careers page or job board link
-      <input type="url" name="url" required value="{{ f.url or '' }}"
-             placeholder="https://job-boards.greenhouse.io/company  or  https://company.com/careers">
+    <label>Company name or careers link
+      <input name="query" required value="{{ f.query or f.url or '' }}"
+             placeholder="Waymo  or  https://job-boards.greenhouse.io/company  or  https://company.com/careers">
+      <span class="sub" style="display:block;margin-top:4px">For a name, the agent looks for the company's job
+        board and asks you to confirm it before searching.</span>
     </label>
-    <label>Company name <span class="sub">(optional: only if the agent can't tell)</span>
-      <input name="company" value="{{ f.company or '' }}">
-    </label>
+    {% if known_companies %}
+    <div class="sub" style="margin:-4px 0 10px">Remembered companies (searched without a lookup):
+      {% for key, k in known_companies|dictsort %}
+        <span style="white-space:nowrap;margin-right:10px"><a href="#" class="rerun" data-url="{{ k.typed }}">{{ k.typed }}</a>
+          &rarr; {{ k.name }} ({{ k.system }})
+          <button type="submit" form="forget-{{ loop.index }}" title="Forget this match" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;width:auto">forget</button></span>
+      {% endfor %}
+    </div>
+    {% endif %}
     <div class="row4">
       <label>Levels <span class="sub">(TPM and EPM titles count equally)</span>
         <span style="display:block;font-weight:400;margin-top:6px">
@@ -48,6 +56,12 @@
   </form>
 </div>
 
+{% for key, k in known_companies|dictsort %}
+<form method="post" action="/careers-search/forget" id="forget-{{ loop.index }}" style="display:none">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">
+</form>
+{% endfor %}
+
 {% if urls %}
 <div class="scorebox">
   <b>Recent searches</b> <span class="sub">(click to search again with the choices above)</span>
@@ -62,7 +76,7 @@
     function sync() { document.querySelectorAll('.custom').forEach(e => e.style.display = sel.value === 'custom' ? '' : 'none'); }
     sel.addEventListener('change', sync); sync();
     document.querySelectorAll('.rerun').forEach(a => a.addEventListener('click', function (ev) {
-      ev.preventDefault(); form.url.value = a.dataset.url; form.requestSubmit();
+      ev.preventDefault(); form.query.value = a.dataset.url; form.requestSubmit();
     }));
     form.addEventListener('submit', function () {
       const b = document.getElementById('searchbtn'); b.textContent = 'Starting…';

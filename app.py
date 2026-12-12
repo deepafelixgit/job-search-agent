@@ -19,7 +19,7 @@ from pathlib import Path  # noqa: E402
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, url_for  # noqa: E402
 
-from agent import app_queue, careers_search, claude_runner, db, held, manual  # noqa: E402
+from agent import app_queue, careers_search, claude_runner, company_lookup, db, held, manual  # noqa: E402
 from agent.config import OUTPUT_DIR, load_settings  # noqa: E402
 from agent.generate import generate, record_in_spreadsheet  # noqa: E402
 from agent.sheet import is_open_in_excel  # noqa: E402
@@ -36,7 +36,8 @@ RUN_STATE = {"running": False, "last": None}
 # restarted.
 APP_DIR = Path(__file__).resolve().parent
 BLOCKED_WHEN_STALE = {"create", "run_now", "retry_failed", "queue_resume", "score_posting", "rescore",
-                      "careers_search_start", "careers_search_score", "careers_search_add", "held_decide"}
+                      "careers_search_start", "careers_search_score", "careers_search_add", "held_decide",
+                      "careers_search_company", "careers_search_forget"}
 
 
 def code_fingerprint() -> str:
@@ -262,6 +263,7 @@ def _search_form(**extra):
     last = dict({"period": str(settings.get("careers_search_max_age_days", 10)), "staff": True, "senior": True},
                 **{k: v for k, v in (h.get("last") or {}).items() if v is not None})
     return render_template("careers_search.html", dates=db.run_dates(), last=last, urls=h.get("urls", []),
+                           known_companies=company_lookup.known(),
                            periods=careers_search.PERIODS, today=dt.date.today().isoformat(),
                            min_score=int(settings.get("careers_search_min_score", 6) or 6), **extra)
 
@@ -274,13 +276,19 @@ def careers_search_page():
 @app.route("/careers-search", methods=["POST"])
 def careers_search_start():
     f = request.form
-    params = {"url": f.get("url", "").strip(), "company": f.get("company", "").strip(),
+    query = (f.get("query") or f.get("url") or "").strip()
+    params = {"url": "", "query": query, "company": f.get("company", "").strip(),
               "staff": f.get("staff") == "1", "senior": f.get("senior") == "1", "pick": f.get("pick") == "1",
               "period": f.get("period", "10"), "date_from": f.get("date_from", ""), "date_to": f.get("date_to", "")}
     if f.get("for_page", "").strip():          # an Apply link for a careers page that can't be read
         params["for_page"] = f.get("for_page", "").strip()
-    if not params["url"]:
-        return _search_form(error="Please paste a careers page or job board link.", form=params)
+    if not query:
+        return _search_form(error="Please type a company name or paste its careers link.", form=params)
+    by_name = not company_lookup.is_link(query)
+    if by_name:
+        params["name"] = query
+    else:
+        params["url"] = company_lookup.as_link(query)
     if not (params["staff"] or params["senior"]):
         return _search_form(error="Please check at least one level.", form=params)
     try:
@@ -288,12 +296,53 @@ def careers_search_start():
     except careers_search.SearchError as e:
         return _search_form(error=str(e), form=params)
     careers_search.remember(params)
-    state = careers_search.new_state(params)
-    careers_search.save(state)
     confirmed = f.get("confirm_blocked") == "1"
+    params["confirmed_blocked"] = confirmed
+    state = careers_search.new_state(params)
+    if by_name:
+        known = company_lookup.remembered(query)
+        if known:                                  # confirmed before: skip the lookup
+            company_lookup.use(state, known, f'Used the match you confirmed on {known.get("confirmed_on")} for '
+                                             f'"{query}": {known["name"]} on {known["system"]}. You can forget it '
+                                             "on the search page.")
+        else:
+            state.update(status="finding", progress=f'Looking up "{query}"')
+            careers_search.save(state)
+            threading.Thread(target=company_lookup.start, args=(state, load_settings()), daemon=True).start()
+            return redirect(url_for("careers_search_result", sid=state["id"]))
+    careers_search.save(state)
     threading.Thread(target=careers_search.run, args=(state,), kwargs={"confirmed_blocked": confirmed},
                      daemon=True).start()
     return redirect(url_for("careers_search_result", sid=state["id"]))
+
+
+@app.route("/careers-search/<sid>/company", methods=["POST"])
+def careers_search_company(sid):
+    """The person's answer to "Is this the company?" after a lookup by name."""
+    state = careers_search.load(sid)
+    if not state or state["status"] != "confirm_company":
+        return redirect(url_for("careers_search_page"))
+    choice = request.form.get("choice", "")
+    if choice == "none":                           # "Not this company": show the others, or ask for the link
+        state["rejected"] = True
+        careers_search.save(state)
+        return redirect(url_for("careers_search_result", sid=sid))
+    try:
+        company_lookup.choose(state, int(choice))
+    except (ValueError, IndexError):
+        return redirect(url_for("careers_search_result", sid=sid))
+    except careers_search.SearchError as e:
+        return redirect(url_for("careers_search_result", sid=sid, error=str(e)))
+    careers_search.save(state)
+    threading.Thread(target=careers_search.run, args=(state,),
+                     kwargs={"confirmed_blocked": bool(state["params"].get("confirmed_blocked"))}, daemon=True).start()
+    return redirect(url_for("careers_search_result", sid=sid))
+
+
+@app.route("/careers-search/forget", methods=["POST"])
+def careers_search_forget():
+    company_lookup.forget(request.form.get("key", ""))
+    return redirect(url_for("careers_search_page"))
 
 
 @app.route("/careers-search/<sid>")

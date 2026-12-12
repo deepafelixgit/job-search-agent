@@ -489,12 +489,27 @@ def resolve(url: str, settings: dict, company_name: str = "") -> dict:
                 except Exception:  # noqa: BLE001 - the domain may still be found below
                     html = ""
             entry = _eightfold_details(entry, html)
+    return {"entry": entry, "board": board, "label": label_for(entry), "in_settings": bool(match), "html": html,
+            "how": how}
+
+
+def label_for(entry: dict) -> str:
+    board = entry.get("board", "")
     label = BOARD_NAMES.get(board, board)
     if entry.get("board_id"):
         label += f" (board: {entry['board_id']})"
     elif board == "workday":
         label += f" ({entry['host']}, site {entry['site']})"
-    return {"entry": entry, "board": board, "label": label, "in_settings": bool(match), "html": html, "how": how}
+    return label
+
+
+def from_chosen(entry: dict, settings: dict, link: str = "") -> dict:
+    """The source for a job board the person confirmed after a lookup by company name (company_lookup):
+    the daily search's settings for it when it's there, otherwise the entry as found."""
+    match = settings_match(settings, link, entry) or name_match(settings, entry.get("name", ""))
+    entry = dict(match or entry)
+    return {"entry": entry, "board": entry["board"], "label": label_for(entry), "in_settings": bool(match),
+            "html": "", "how": "by company name"}
 
 
 # ------------------------------------------------------------------ reading
@@ -649,7 +664,8 @@ def history() -> dict:
 def remember(params: dict) -> None:
     h = history()
     h["last"] = {k: params.get(k) for k in ("period", "date_from", "date_to", "staff", "senior", "pick")}
-    h["urls"] = [params["url"]] + [u for u in h.get("urls", []) if u != params["url"]]
+    query = params.get("query") or params["url"]
+    h["urls"] = [query] + [u for u in h.get("urls", []) if u != query]
     h["urls"] = h["urls"][:10]
     DATA_DIR.mkdir(exist_ok=True)
     HISTORY_FILE.write_text(json.dumps(h, indent=1), encoding="utf-8")
@@ -689,7 +705,10 @@ def run(state: dict, settings: Optional[dict] = None, confirmed_blocked: bool = 
         date_from, date_to, label = period_dates(prm["period"], prm.get("date_from", ""), prm.get("date_to", ""))
         state["period"] = {"from": date_from, "to": date_to, "label": label}
         progress("Recognizing the job system")
-        source = resolve(prm["url"], settings, prm.get("company", ""))
+        if prm.get("entry"):                               # a job board confirmed after a lookup by name
+            source = from_chosen(prm["entry"], settings, prm.get("url", ""))
+        else:
+            source = resolve(prm["url"], settings, prm.get("company", ""))
         entry = source["entry"]
         state["source"] = {k: source[k] for k in ("board", "label", "in_settings")}
         state["source"]["entry"] = {k: v for k, v in entry.items() if k not in ("search_from", "sweep_max_pages")}

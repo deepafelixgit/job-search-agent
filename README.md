@@ -203,6 +203,14 @@ checked: "Staff and above" and "Senior", both checked by default. Titles with no
 marked "Level not in title"; manager and director titles aren't part of it. The daily run's location,
 excluded-word, pay and blocked-company rules apply.
 
+- **A company name instead of a link:** type just the name. The agent checks, in order and stopping at
+  the first that finds it: your daily search in settings.yaml; the public job feeds of Greenhouse, Ashby,
+  Lever, SmartRecruiters and Workable (at most two likely board names each, usual pacing and robots.txt;
+  boards with no open jobs don't count); and only then one Claude API web search for the official careers
+  page (`models.scoring`, one search; its cost is shown). It shows what it found (name, job system, board,
+  open jobs, sample titles) and reads nothing until you click "Yes, search this"; "Not this company" shows
+  the other matches or asks for the link. Confirmed matches are remembered in
+  `data/careers_known_companies.json` (listed under the field, each with "forget"). Nothing is guessed.
 - **Finding the postings:** the job system is recognized from the link or from the company's careers page
   (embedded boards, Apply links, Greenhouse-hosted sites), and the daily run's reader for it is used, with
   the same pacing. When the careers page refuses automated readers (403, 429, robots.txt) or doesn't show
@@ -244,6 +252,7 @@ If the recruiter message fails, the resume and cover letter are still kept and `
 | `run_daily.py` | The daily fetch, filter and score run |
 | `app.py`, `templates/` | The local web app, including "Score a posting" and "Search a careers page" |
 | `agent/careers_search.py` | Search a careers page: recognizing the job system, reading, level and period filters, scoring, adding to the daily search |
+| `agent/company_lookup.py` | Search a careers page by company name: settings, public job feeds, then one web search; confirmation and remembered matches |
 | `agent/fetchers.py`, `agent/site_readers.py` | Readers for each kind of job system |
 | `agent/http.py`, `agent/robots.py` | Request pacing and retries; robots.txt checks |
 | `agent/filters.py` | Title, level, pay and location rules |
